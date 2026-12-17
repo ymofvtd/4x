@@ -1,0 +1,13 @@
+{
+    "FileVersion": 3,
+    "EngineAssociation": "5.9",
+    "Category": "Games",
+    "Description": "The Great Steppe",
+    "Plugins": [
+        { "Name": "AndroidFileServer", "Enabled": false }
+    ],
+    "Modules": [
+        { "Name": "Steppe", "Type": "Runtime", "LoadingPhase": "Default" },
+        { "Name": "SteppeImport", "Type": "Editor", "LoadingPhase": "Default" }
+    ]
+}

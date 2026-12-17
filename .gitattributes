@@ -1,0 +1,10 @@
+* text=auto
+*.uasset binary
+*.umap binary
+*.grid binary
+*.raw binary
+*.bin binary
+*.png binary
+*.mp4 binary
+*.ttf binary
+*.cmd text eol=crlf

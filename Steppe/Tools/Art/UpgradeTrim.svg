@@ -1,0 +1,130 @@
+<svg width="512" height="512" viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="metal" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#fff2b1"/>
+      <stop offset="15%" stop-color="#eda944"/>
+      <stop offset="46%" stop-color="#ac6325"/>
+      <stop offset="70%" stop-color="#fbd171"/>
+      <stop offset="100%" stop-color="#c48531"/>
+    </linearGradient>
+    <linearGradient id="vellum" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#fff8df" stop-opacity=".86"/>
+      <stop offset="55%" stop-color="#ffedc9" stop-opacity=".76"/>
+      <stop offset="100%" stop-color="#f6d59b" stop-opacity=".8"/>
+    </linearGradient>
+    <linearGradient id="shortage" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ffe9cc" stop-opacity=".86"/>
+      <stop offset="100%" stop-color="#edaf83" stop-opacity=".78"/>
+    </linearGradient>
+    <linearGradient id="soft" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#e1e1e1"/>
+    </linearGradient>
+    <linearGradient id="jade" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#6ca269"/>
+      <stop offset="20%" stop-color="#3e804d"/>
+      <stop offset="85%" stop-color="#205633"/>
+      <stop offset="100%" stop-color="#163c25"/>
+    </linearGradient>
+    <linearGradient id="umber" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#90765a"/>
+      <stop offset="100%" stop-color="#624c39"/>
+    </linearGradient>
+    <linearGradient id="wash" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#c37926" stop-opacity=".55"/>
+      <stop offset="42%" stop-color="#ffe2a3" stop-opacity=".45"/>
+      <stop offset="85%" stop-color="#edb467" stop-opacity=".58"/>
+      <stop offset="100%" stop-color="#cc8c3b" stop-opacity=".66"/>
+    </linearGradient>
+    <linearGradient id="bronze" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#7e401b"/>
+      <stop offset="56%" stop-color="#bb742b"/>
+      <stop offset="100%" stop-color="#81451d"/>
+    </linearGradient>
+    <radialGradient id="shadow">
+      <stop offset="0%" stop-color="#361c0b" stop-opacity=".8"/>
+      <stop offset="65%" stop-color="#4b2608" stop-opacity=".52"/>
+      <stop offset="100%" stop-color="#6c3a18" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <!-- Brass outer lip and walnut inlay. The interior is transparent. -->
+  <g fill="none">
+    <path d="M21 6H107L122 21V107L107 122H21L6 107V21Z" stroke="#2e1c18" stroke-width="12"/>
+    <path d="M21 6H107L122 21V107L107 122H21L6 107V21Z" stroke="url(#metal)" stroke-width="9"/>
+    <path d="M21 7H107L121 21V107L107 121H21L7 107V21Z" stroke="#502b15" stroke-width="5"/>
+    <path d="M21 10H107L118 21V107L107 118H21L10 107V21Z" stroke="url(#metal)" stroke-width="2"/>
+    <path d="M3 52V20L20 3H108L125 20V52" stroke="#ffe999" stroke-width="1"/>
+  </g>
+  <!-- Title banner. -->
+  <g transform="translate(136 0)">
+    <rect width="240" height="84" fill="url(#wash)"/>
+    <path d="M0 82H240" stroke="#93551f" stroke-width="3"/>
+    <path d="M0 80H240" stroke="#ffecb4" stroke-width="2"/>
+    <path d="M0 76H240" stroke="#bd8038"/>
+  </g>
+  <!-- White masks take their color from the selected action in the HUD. -->
+  <g transform="translate(384 0)" fill="#fff">
+    <circle cx="30" cy="30" r="24" fill="none" stroke="#fff" stroke-width="4.5"/>
+    <circle cx="30" cy="19" r="3.6"/>
+    <path d="M26 28H30V42M25 42H35" stroke="#fff" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+  </g>
+  <rect x="2" y="336" width="76" height="56" rx="11" fill="url(#soft)"/>
+  <path transform="translate(90 336)" d="M5 6L19 20L5 34M21 6L35 20L21 34" fill="none" stroke="#fff" stroke-width="6" stroke-linejoin="round" stroke-linecap="round"/>
+  <path transform="translate(144 336)" d="M7 10L25 10Q29 10 26 13L18 21Q16 23 14 21L6 13Q3 10 7 10" fill="#fff"/>
+  <g transform="translate(448 0)">
+    <circle cx="28" cy="28" r="23" fill="#236638" fill-opacity=".09" stroke="#25643b" stroke-width="3.5"/>
+    <path d="M15 28L24 37L41 19" fill="none" stroke="#25643b" stroke-width="4.5" stroke-linejoin="round" stroke-linecap="round"/>
+  </g>
+  <path transform="translate(440 64)" d="M0 20L12 15H38L32 3L62 20L32 37L38 25H12Z" fill="#976023"/>
+
+  <!-- Resource and requirement rows. -->
+  <g transform="translate(0 136)">
+    <rect x="1" y="3" width="126" height="100" rx="11" fill="#86460f" fill-opacity=".16"/>
+    <rect x="1" y="1" width="126" height="99" rx="11" fill="url(#vellum)" stroke="#ba813f" stroke-width="1.6"/>
+    <rect x="3" y="3" width="122" height="95" rx="9" fill="none" stroke="#fff5d4" stroke-width="1.5"/>
+  </g>
+  <g transform="translate(136 136)">
+    <rect x="1" y="3" width="126" height="100" rx="11" fill="#86460f" fill-opacity=".18"/>
+    <rect x="1" y="1" width="126" height="99" rx="11" fill="url(#shortage)" stroke="#aa4322" stroke-width="2"/>
+    <rect x="3" y="3" width="122" height="95" rx="9" fill="none" stroke="#ffedc6" stroke-width="1.5"/>
+  </g>
+
+  <!-- The gaps alternate over and under at each crossing. -->
+  <g transform="translate(320 184) rotate(45)" stroke="#ffffff" stroke-width="5" fill="none">
+    <path d="M-25 -10H-30V10H-15 M-15 -10H5 M-5 10H15 M15 -10H30V10H25"/>
+    <path d="M-10 -5V15 M-10 -15V-30H10V-25 M10 -15V5 M10 15V30H-10V25"/>
+    <path d="M-20 5V-20H-15 M-5 -20H20V-15 M20 -5V20H15 M5 20H-20V15"/>
+  </g>
+
+  <!-- Mirrored at the two ends of the title. -->
+  <g transform="translate(392 136)" stroke="url(#bronze)" stroke-width="2.7" fill="none">
+    <path d="M3 68V23L23 3H107L92 18H62V8H76V29H46V18H60V40H30V29H44V51H15V40H28V60H11L3 68Z"/>
+    <path d="M3 40L40 3M12 28V21L21 12H29"/>
+    <path d="M5 75V79M79 10H86" stroke="#a56421"/>
+    <path d="M25 24L32 17L39 24L32 31Z" fill="#9c571c" stroke="none"/>
+  </g>
+
+  <!-- Raised actions, with a lower bevel and a thin top highlight. -->
+  <g transform="translate(0 248)">
+    <path d="M12 5H132L143 16V60L132 71H12L1 60V16Z" fill="#482911"/>
+    <path d="M12 1H132L143 12V56L132 67H12L1 56V12Z" fill="url(#metal)" stroke="#6b401d" stroke-width="2"/>
+    <path d="M13 5H131L139 13V55L131 63H13L5 55V13Z" fill="url(#jade)" stroke="#183e25" stroke-width="2"/>
+    <path d="M7 25V14L14 7H130L137 14V25" fill="none" stroke="#b6db8b" stroke-width="1.5"/>
+    <path d="M7 48V54L14 61H130L137 54V48" fill="none" stroke="#68904b"/>
+  </g>
+  <g transform="translate(152 248)">
+    <path d="M12 5H132L143 16V60L132 71H12L1 60V16Z" fill="#654e36"/>
+    <path d="M12 1H132L143 12V56L132 67H12L1 56V12Z" fill="#c3aa81" stroke="#7f6748" stroke-width="2"/>
+    <path d="M13 5H131L139 13V55L131 63H13L5 55V13Z" fill="url(#umber)" stroke="#533c26" stroke-width="2"/>
+    <path d="M7 25V14L14 7H130L137 14V25" fill="none" stroke="#b39b75" stroke-width="1.5"/>
+  </g>
+  <circle cx="408" cy="344" r="96" fill="url(#shadow)"/>
+
+  <!-- Small marks: level-up chevrons, knot finial and header lines. -->
+  <path transform="translate(384 72)" fill="#ffffff" d="M4 15L20 3L36 15V23L20 12L4 23ZM4 28L20 16L36 28V36L20 25L4 36Z"/>
+  <g transform="translate(272 88)" fill="none" stroke="url(#bronze)" stroke-width="2.5">
+    <path d="M4 20L20 4L36 20L20 36ZM12 20L20 12L28 20L20 28Z"/>
+    <path d="M20 1V15M20 25V39M1 20H15M25 20H39"/>
+  </g>
+</svg>

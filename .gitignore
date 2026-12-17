@@ -1,0 +1,53 @@
+# Unreal build products and local state
+Binaries/
+DerivedDataCache/
+Intermediate/
+Builds/
+/Steppe/Build/Windows/FileOpenOrder/
+/Steppe/Saved/*
+# World inputs needed for regeneration without the Unity project
+!/Steppe/Saved/Exchange/
+/Steppe/Saved/Exchange/*
+!/Steppe/Saved/Exchange/Grain.raw
+!/Steppe/Saved/Exchange/Kit.bin
+!/Steppe/Saved/Exchange/Shadows.raw
+!/Steppe/Saved/Exchange/Steppe.grid
+!/Steppe/Saved/Exchange/Summary.txt
+!/Steppe/Saved/Exchange/Terrain.bin
+/Steppe/Content/Developers/
+
+# IDE files and generated solutions
+.vs/
+.vscode/
+.idea/
+*.sln
+*.slnx
+*.VC.db
+*.VC.opendb
+*.suo
+*.user
+
+# Local settings and caches
+__pycache__/
+*.py[cod]
+.venv/
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+Thumbs.db
+
+# Keep local captures out of Git except for the UI guide references.
+/Steppe/Screenshots/**
+!/Steppe/Screenshots/**/
+!/Steppe/Screenshots/**/*.md
+!/Steppe/Screenshots/HUD/Backpack.png
+!/Steppe/Screenshots/HUD/BackpackPortrait.png
+!/Steppe/Screenshots/HUD/BuildingActions.png
+!/Steppe/Screenshots/HUD/CityStarter.png
+!/Steppe/Screenshots/HUD/CityUpgrade.png
+!/Steppe/Screenshots/HUD/ConfirmPacks.png
+!/Steppe/Screenshots/HUD/Node_Farm.png
+!/Steppe/Screenshots/HUD/PopupMotion.mp4
+!/Steppe/Screenshots/Upgrades/CityUpgrade.png
