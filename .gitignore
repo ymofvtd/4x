@@ -38,10 +38,12 @@ __pycache__/
 .DS_Store
 Thumbs.db
 
-# Keep local captures out of Git except for the UI guide references.
+# Keep local captures out of Git except for the UI guide and milestone references.
 /Steppe/Screenshots/**
 !/Steppe/Screenshots/**/
 !/Steppe/Screenshots/**/*.md
+!/Steppe/Screenshots/CityPower/CityMenu.png
+!/Steppe/Screenshots/CityPower/Milestone_*.png
 !/Steppe/Screenshots/HUD/Backpack.png
 !/Steppe/Screenshots/HUD/BackpackPortrait.png
 !/Steppe/Screenshots/HUD/BuildingActions.png

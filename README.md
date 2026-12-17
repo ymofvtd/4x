@@ -18,6 +18,9 @@ The [UI guide](Steppe/Tools/Art/README.md) links to the screenshots and motion r
 
 ## Design and development
 
+- [City improvements, power and production](docs/CityMilestone.md)
+- [Building power by level](docs/BuildingPower.md) and [resource economy impact](docs/EconomyImpact.md)
+- [Character inspection and Blender workflow](docs/CharacterAudit.md)
 - [Original design plan](docs/plan.md)
 - [Settlement balance reference](docs/Steppe.txt)
 - [Settlement report](docs/SettlementReport.md)

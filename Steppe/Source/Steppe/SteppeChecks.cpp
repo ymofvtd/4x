@@ -2,6 +2,7 @@
 
 #if !UE_BUILD_SHIPPING
 #include "SteppeHUD.h"
+#include "SteppeWatchtower.h"
 #include "Kismet/GameplayStatics.h"
 #include "SteppeCity.h"
 #include "Engine/Font.h"
@@ -505,7 +506,9 @@ void ASteppeController::SmokeTest(float Dt)
                     TapTile(Id);
                     auto* Built=Buildings[Id].Get();
                     Require(Footprint(Id,Index) && Built && !Built->IsHidden() &&
-                        Built->GetStaticMeshComponent()->GetStaticMesh()==Mesh &&
+                        (Index==int32(EBuilding::Watchtower) ?
+                            TowerMesh(Built,0) && TowerMesh(Built,0)->GetStaticMesh()==Mesh :
+                            Built->GetStaticMeshComponent()->GetStaticMesh()==Mesh) &&
                         Built->GetActorLocation().Equals(Location(Id,Index)) &&
                         Built->GetActorScale3D().Equals(FVector(ModelScale(Index)),.001) &&
                         InstanceCount(Index)==Copy+1 && LevelAt(Id)==0 && RemainingAt(Id)==Plan.Duration(1) &&
@@ -564,7 +567,9 @@ void ASteppeController::SmokeTest(float Dt)
             Pointer(Dest);
             Require(!MovingPlot() && Display->IsHidden(),TEXT("a first press cannot lift an unselected building"));
             Pointer(Dest,false,true);
-            Require(Footprint(HQ,0) && Footprint(Dest,0,true),TEXT("a first drag cannot relocate a building"));
+            Require(Footprint(HQ,0) && Footprint(Dest,0,true) && !CityGoal.Equals(CityFocus) && SelectedPlot<0,
+                TEXT("first drag on building pans, cancels selection and never relocates"));
+            CityGoal=CityFocus;
             Pointer(Corner,true,true);
             Pointer(Dest);
             const auto Outline=CityGround->K2_GetVectorParameterValue(TEXT("Cursor"));
@@ -572,7 +577,7 @@ void ASteppeController::SmokeTest(float Dt)
                 Outline.R==HQ%Columns && Outline.G==HQ/Columns && Outline.B==-2,
                 TEXT("a corner click keeps the whole building highlighted as the cursor moves away"));
             Pointer(HQ,true);
-            Pointer(HQ,false,true,8.);
+            Pointer(HQ,false,true,DragThreshold()*.6);
             Require(!bMoved && SelectedPlot==HQ && Preview<0 && Footprint(HQ,0),
                 TEXT("small pointer drift on a second press is a click"));
             Pointer(Plot(5),true,true);
@@ -588,6 +593,7 @@ void ASteppeController::SmokeTest(float Dt)
             Require(SelectedPlot<0 && Footprint(Dest,0,true),TEXT("clicking clear ground only deselects"));
             Pointer(HQ,true,true);
             Pointer(HQ,true);
+            PressedTime-=HoldSeconds+.1;
             const int32 Blocked=Plot(0)+3;
             Pointer(Blocked);
             Require(MovingPlot() && PlanAt(Blocked)<0 && CanPlace(Blocked-1) && !CanPlace(Blocked),
@@ -596,12 +602,14 @@ void ASteppeController::SmokeTest(float Dt)
             Require(SelectedPlot==HQ && Preview<0 && Display->IsHidden() && Footprint(HQ,0) && Footprint(Plot(5),5),
                 TEXT("invalid move preserves both footprints"));
             Pointer(HQ,true);
+            PressedTime-=HoldSeconds+.1;
             Pointer(Dest);
             const double S=SteppeCity::Scale(Width,Height);
             CityPointer(*HUD,{Width-52*S,Height-122*S},Height,false,true);
             Require(!bCatalog && SelectedPlot==HQ && Preview<0 && !Buildings[HQ]->IsHidden() && Footprint(HQ,0),
                 TEXT("dropping over Build restores the selection without opening the drawer"));
             Pointer(HQ,true);
+            PressedTime-=HoldSeconds+.1;
             Pointer(Blocked);
             Capture(TEXT("CityOccupied"));
         }
@@ -612,6 +620,7 @@ void ASteppeController::SmokeTest(float Dt)
             TapTile(Plot(0));
             const int32 Corner=Plot(0)-3*(Columns+1);
             Pointer(Corner,true);
+            PressedTime-=HoldSeconds+.1;
             Pointer(Corner+1);
             Require(MovingPlot() && !Display->IsHidden() && HoverTile==Plot(0)+1,
                 TEXT("dragging from a corner preserves the grab point"));
@@ -622,6 +631,7 @@ void ASteppeController::SmokeTest(float Dt)
             Require(bMovedOne,TEXT("one-tile move reuses the shared area and releases the old edge"));
             Pointer(Plot(0)+1,true,true);
             Pointer(Plot(0)+1,true);
+            PressedTime-=HoldSeconds+.1;
             Pointer(Dest);
             Require(MovingPlot() && !Display->IsHidden() && Display->GetActorLocation().Equals(Location(Dest,0)),
                 TEXT("move preview at destination"));
@@ -633,6 +643,8 @@ void ASteppeController::SmokeTest(float Dt)
             Require(SelectedPlot==Plot(0)+1 && Preview<0 && Display->IsHidden() && !Buildings[SelectedPlot]->IsHidden(),
                 TEXT("losing the press cancels the preview and restores the selected building"));
             Pointer(Plot(0)+1,true);
+            PressedTime-=HoldSeconds+.1;
+            Pointer(Plot(0)+1-Columns);
             Pointer(Dest,false,true);
             Require(Footprint(Plot(0)+1,0,true) && !Buildings[Plot(0)+1] && Footprint(Dest,0) && Preview<0,
                 TEXT("relocate without duplicating"));
@@ -1022,7 +1034,13 @@ void ASteppeController::SmokeTest(float Dt)
                 const FVector Tag=Grid.World(Point)+FVector(-.6,.6,0)*Grid.Cells[Id].NodeRadius()*100;
                 Require(ProjectWorldLocationToScreen(Tag,Pixel),TEXT("project farm tag"));
             }
-            HUD->Tap(Pixel);
+            const FVector2D Before=Goal;
+            WorldPointer(Pixel,true,false);
+            Require(Selected<0 && !bPressOnUI && PressIndex==Id,TEXT("world press captures resource without selecting"));
+            WorldPointer(Pixel+FVector2D(60,0),false,true);
+            Require(!Goal.Equals(Before) && Selected<0 && !bDrag,TEXT("a drag starting on the worksite pans only"));
+            Goal=Before;
+            WorldPointer(Pixel,true,true);
             Require(Selected==Id && Grid.Cells[Id].Resource==Type,Shots[Shot]);
             if (Shot==0)
                 Require(Grid.Cells[Id].Level==1 && Grid.Cells[Id].Capacity==78000,
@@ -1055,8 +1073,10 @@ void ASteppeController::SmokeTest(float Dt)
             if (Edge) HUD->Tap(Pixel);
             else
             {
+                const FVector2D Before=Goal;
                 WorldPointer(Bounds.GetCenter(),true,false);
                 WorldPointer(Bounds.GetCenter()+FVector2D(24,0),false,true);
+                Require(Goal.Equals(Before),TEXT("world popup blocks camera panning"));
             }
             Require(Selected==INDEX_NONE && Wallet==AfterGather,TEXT("drag or repeat node tap closes without gathering"));
         }

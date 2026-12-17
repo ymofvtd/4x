@@ -38,6 +38,9 @@ void ASteppeController::BeginPlay()
     Super::BeginPlay();
     if (!IsLocalController()) return;
     if (GetWorld()->WorldType==EWorldType::Game) GEngine->SetMaxFPS(90);
+    GConfig->GetDouble(TEXT("Steppe.Input"),TEXT("MouseSlop"),MouseSlop,GGameIni);
+    GConfig->GetDouble(TEXT("Steppe.Input"),TEXT("TouchSlop"),TouchSlop,GGameIni);
+    GConfig->GetDouble(TEXT("Steppe.Input"),TEXT("HoldSeconds"),HoldSeconds,GGameIni);
     SetViewTarget(this);
     SetInputMode(FInputModeGameAndUI().SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock)
         .SetHideCursorDuringCapture(false));
@@ -280,42 +283,42 @@ void ASteppeController::Controls(double Dt)
         (IsInputKeyDown(EKeys::W)||IsInputKeyDown(EKeys::Up))-
         (IsInputKeyDown(EKeys::S)||IsInputKeyDown(EKeys::Down)));
     Goal+=Pan.GetSafeNormal()*(Distance*.94*Dt);
-    FVector2D P;
-    if (!GetMousePosition(P.X,P.Y)) { bDrag=false; return; }
+    const FVector2D P=PointerInput.Pixel;
+    if (!PointerInput.Valid) { bDrag=false; return; }
     float Wheel=GetInputAnalogKeyState(EKeys::MouseWheelAxis);
     if (Wheel==0.f) Wheel=WasInputKeyJustPressed(EKeys::MouseScrollUp)-WasInputKeyJustPressed(EKeys::MouseScrollDown);
-    if (Wheel!=0) Zoom(Wheel,P);
-    WorldPointer(P,WasInputKeyJustPressed(EKeys::LeftMouseButton),WasInputKeyJustReleased(EKeys::LeftMouseButton));
-    if (!IsInputKeyDown(EKeys::LeftMouseButton)) bDrag=false;
+    auto* HUD=Cast<ASteppeHUD>(GetHUD());
+    if (Wheel!=0 && HUD && !HUD->BlocksPan(P)) Zoom(Wheel,P);
+    WorldPointer(P,PointerInput.Pressed,PointerInput.Released);
+    if (!PointerInput.Down) bDrag=false;
 }
 
 void ASteppeController::WorldPointer(FVector2D P,bool bPressed,bool bReleased)
 {
-    if (bPressed)
+    auto* HUD=Cast<ASteppeHUD>(GetHUD());
+    if (!HUD) return;
+    if (bPressed) StartPointer(*HUD,P);
+    if (!bDrag) return;
+    PointerDistance=FVector2D::Distance(Press,P);
+    if (!bMoved && PointerDistance>DragThreshold())
     {
-        bDrag=true; bMoved=false; Last=Press=P;
+        bMoved=true;
+        PressIndex=INDEX_NONE;
+        if (Selected>=0 && (!bPressOnUI || HUD->GetResourceBounds().IsInside(Press))) Select();
     }
-    if (bDrag)
+    if (bMoved && !bPressOnUI)
     {
-        if (!bMoved && FVector2D::DistSquared(Press,P)>36)
-        {
-            bMoved=true;
-            if (Selected>=0) Select();
-        }
-        if (bMoved)
-        {
-            int32 X,Y;
-            GetViewportSize(X,Y);
-            const double Rate=2*Slope*Distance/FMath::Max(1,Y);
-            Goal+=FVector2D(Last.X-P.X,(P.Y-Last.Y)/FMath::Sin(FMath::DegreesToRadians(Pitch)))*Rate;
-        }
-        Last=P;
-        if (bReleased)
-        {
-            if (!bMoved)
-                if (auto* HUD=Cast<ASteppeHUD>(GetHUD())) HUD->Tap(P);
-            bDrag=false;
-        }
+        int32 X,Y;
+        GetViewportSize(X,Y);
+        bZoomToPoint=false;
+        const double Rate=2*Slope*Distance/FMath::Max(1,Y);
+        Goal+=FVector2D(Last.X-P.X,(P.Y-Last.Y)/FMath::Sin(FMath::DegreesToRadians(Pitch)))*Rate;
+    }
+    Last=P;
+    if (bReleased)
+    {
+        if (!bMoved) ReleasePointer(*HUD,P);
+        bDrag=false;
     }
 }
 
@@ -390,7 +393,11 @@ void ASteppeController::PlayerTick(float Dt)
         Settle();
     const double Step=FMath::Min(.08f,Dt);
     auto* HUD=Cast<ASteppeHUD>(GetHUD());
-    if (HUD && !CityTraveling() && HUD->BackpackInput())
+    SamplePointer();
+#if WITH_EDITOR || UE_BUILD_DEVELOPMENT
+    if (HUD && !CityTraveling()) CityDebugInput(*HUD);
+#endif
+    if (HUD && !CityTraveling() && (HUD->LedgerInput() || HUD->BackpackInput()))
     {
         bDrag=false;
         if (MovingPlot()) ShowPlan(INDEX_NONE,SelectedPlot);
@@ -410,6 +417,10 @@ void ASteppeController::PlayerTick(float Dt)
 #if !UE_BUILD_SHIPPING
     if (bChecking)
     {
+#if WITH_EDITOR || UE_BUILD_DEVELOPMENT
+        if (FParse::Param(FCommandLine::Get(),TEXT("MilestoneTour"))) MilestoneTour(Dt);
+        else
+#endif
         if (FParse::Param(FCommandLine::Get(),TEXT("BagTour"))) BagTour(Dt);
         else SmokeTest(Dt);
     }

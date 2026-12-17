@@ -70,7 +70,7 @@ int64 ASteppeController::Stock(int32 Resource) const
     return Wallet.IsValidIndex(Resource) ? Wallet[Resource] : 0;
 }
 
-int64 ASteppeController::Production(int32 Resource) const
+int64 ASteppeController::BaseProduction(int32 Resource) const
 {
     if (Resource<0 || Resource>=SteppeCity::ResourceCount) return 0;
     int64 Rate=0;
@@ -94,8 +94,9 @@ const TCHAR* ASteppeController::OrderBlock(int32 Plan,int32 TargetLevel) const
     if (TargetLevel>1)
         for (const auto& Pair:Progress)
             if (Pair.Value.Level>0 && Pair.Value.SecondsLeft>0) return TEXT("Upgrade in progress");
+    const auto Price=BuildCost(Plan,TargetLevel);
     for (int32 I=0; I<ResourceCount; ++I)
-        if (Stock(I)<Rules.Price[I]) return TEXT("Insufficient resources");
+        if (Stock(I)<Price[I]) return TEXT("Insufficient resources");
     return nullptr;
 }
 
@@ -149,10 +150,13 @@ bool ASteppeController::StartUpgrade(int32 Plot)
 bool ASteppeController::OrderUpgrade(int32 Plot,int64 ExpectedRevision,FGuid TransactionId)
 {
     if (ExpectedRevision<0 || !BeginOrder(ExpectedRevision,TransactionId) || UpgradeBlock(Plot)) return false;
-    const auto& Plan=SteppeCity::Catalog[Layout[Plot]];
+    const int32 Plan=Layout[Plot];
     auto& Build=Progress.FindChecked(Plot);
-    Spend(Plan.Cost(Build.Level+1));
-    Build.SecondsLeft=Plan.Duration(Build.Level+1);
+    const auto Price=BuildCost(Plan,Build.Level+1);
+    Build.PaidCosts.Reset();
+    Build.PaidCosts.Append(Price.Units,SteppeCity::ResourceCount);
+    Spend(Price);
+    Build.SecondsLeft=Build.Duration=BuildSeconds(Plan,Build.Level+1);
     Build.JobId=FGuid::NewGuid();
     UpdateBuildingMaterial(Plot);
     Commit(TransactionId);
@@ -200,6 +204,8 @@ void ASteppeController::CompleteJob(int32 Plot)
     auto& Build=Progress.FindChecked(Plot);
     if (Build.SecondsLeft!=0 || !Build.JobId.IsValid()) return;
     Build.JobId.Invalidate();
+    Build.Duration=0;
+    Build.PaidCosts.Reset();
     ++Build.Level;
     ++Serial;
     if (Layout[Plot]==int32(SteppeCity::EBuilding::Headquarters)) RewardHQ(Build.Level);
@@ -214,10 +220,26 @@ void ASteppeController::Settle()
     while (Until>LastSettled)
     {
         int64 Step=Until-LastSettled;
+        int64 NextExpiry=MAX_int64;
+        for (const auto& Source:ModifierSources)
+            for (const auto& Effect:Source.Value)
+                if (Effect.Modifier.Expires>LastSettled)
+                    NextExpiry=FMath::Min(NextExpiry,Effect.Modifier.Expires);
+        Step=FMath::Min(Step,NextExpiry-LastSettled);
         for (const auto& Plot:Progress)
             if (Plot.Value.SecondsLeft>0) Step=FMath::Min(Step,Plot.Value.SecondsLeft);
         CreditProduction(Step);
         LastSettled+=Step;
+        if (LastSettled==NextExpiry && NextExpiry!=MAX_int64)
+        {
+            if (LastSettled>=BoostUntil) BoostUntil=0;
+            for (auto& Source:ModifierSources)
+                Source.Value.RemoveAll([this](const auto& Effect) {
+                    return Effect.Modifier.Expires && LastSettled>=Effect.Modifier.Expires;
+                });
+            ++Serial;
+            bEconomyDirty=true;
+        }
         for (auto& Plot:Progress)
         {
             if (!Plot.Value.SecondsLeft) continue;

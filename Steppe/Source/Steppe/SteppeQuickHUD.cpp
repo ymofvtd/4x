@@ -118,7 +118,7 @@ void ASteppeHUD::DrawQuickUse()
         Label(Countdown(Left,Mongolian),{C-Wide*.26,T+169},21,TextInk,true,Wide*.45);
         Art.Draw(NextLevel,C-22,T+156,44,27);
         Label(Result,{C+Wide*.26,T+169},21,Green,true,Wide*.45);
-        ProgressLine({X,T+190},Wide,1.-double(Left)/FMath::Max<int64>(1,Plan.Duration(Target.Level)),true);
+        ProgressLine({X,T+190},Wide,1.-double(Left)/FMath::Max<int64>(1,Map->DurationAt(Map->FindJob(Target.Job))),true);
         int32 N=0;
         for (int32 I=ItemCount-1; I>=0; --I)
         {

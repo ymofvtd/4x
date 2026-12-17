@@ -232,17 +232,17 @@ void ASteppeHUD::Frame(FVector2D P,double Width,double Height,uint32 Trim)
 
 void ASteppeHUD::MapButton()
 {
-    const FVector2D P(113,46);
+    const FVector2D P(338,41);
     const bool Hover=FMath::Abs(Mouse.X-P.X)<93 && FMath::Abs(Mouse.Y-P.Y)<26;
     Panel(P,186,52,Black,Hover);
     if (Map->Overhead())
     {
-        Line({38,46},{62,46},White,3);
-        Line({38,46},{48,36},White,3);
-        Line({38,46},{48,56},White,3);
+        Line({263,41},{287,41},White,3);
+        Line({263,41},{273,31},White,3);
+        Line({263,41},{273,51},White,3);
     }
-    else Glyph({49,46},EHudGlyph::Globe,29);
-    Label(Map->Overhead()?Local(TEXT("RETURN"),TEXT("БУЦАХ")):Local(TEXT("WORLD MAP"),TEXT("ГАЗРЫН ЗУРАГ")),{132,46},16,White,true,126);
+    else Glyph({274,41},EHudGlyph::Globe,29);
+    Label(Map->Overhead()?Local(TEXT("RETURN"),TEXT("БУЦАХ")):Local(TEXT("WORLD MAP"),TEXT("ГАЗРЫН ЗУРАГ")),{357,41},16,White,true,126);
     Button(P,186,52,EMapAction::Toggle);
 }
 
@@ -273,7 +273,7 @@ void ASteppeHUD::PassTag(FVector2D P,int32 Index)
     Label(Local(TEXT("Mountain pass"),TEXT("Уулын даваа")),P-FVector2D(36,0),15,White,true,124);
     Box(P.X+32,P.Y-8,1,16,0x8a704a);
     Label(PassZones(Map->Grid,Map->Grid.Gates[Index]),P+FVector2D(70,0),15,White,true,62);
-    Button(P,220,34,EMapAction::Gate,Index);
+    Button(P,220,34,EMapAction::Gate,Index,true);
 }
 
 // Keep the silhouettes legible inside even the smallest atlas marker.
@@ -359,19 +359,25 @@ void ASteppeHUD::SiteTag(FVector2D P,int32 Index)
     Frame(P,Width,33,Color);
     Label(Roman[Site.Tier-1],P+FVector2D(19-Width*.5,0),14,White,true,26);
     Label(Name,P+FVector2D(13,0),15,White,true,Width-52);
-    Button(P,Width,34,EMapAction::Site,Index);
+    Button(P,Width,34,EMapAction::Site,Index,true);
 }
 
-void ASteppeHUD::Button(FVector2D P,double Width,double Height,EMapAction Action,int32 Index)
+void ASteppeHUD::Button(FVector2D P,double Width,double Height,EMapAction Action,int32 Index,bool World)
 {
     FVector2D Extent(Width*.5,Height*.5);
-    Hits.Add(FHit{FBox2D(P-Extent,P+Extent),Action,Index});
+    Hits.Add(FHit{FBox2D(P-Extent,P+Extent),Action,Index,World,DrawingPlot});
 }
 
 const ASteppeHUD::FHit* ASteppeHUD::HitTest(FVector2D P) const
 {
     for (int32 I=Hits.Num()-1; I>=0; --I)
-        if (Hits[I].Box.IsInside(P)) return &Hits[I];
+    {
+        const auto& Hit=Hits[I];
+        // Selection can change twice between draws. A dismissed popup must
+        // release its hit area even before the next canvas pass.
+        if (Hit.SelectionPlot>=0 && (Map->SelectedPlot!=Hit.SelectionPlot || Map->Preview>=0)) continue;
+        if (Hit.Box.IsInside(P)) return &Hit;
+    }
     return nullptr;
 }
 
@@ -387,8 +393,12 @@ void ASteppeHUD::Tap(FVector2D Pixel)
     const FVector2D P=Pixel/Scale;
     if (const auto* Hit=HitTest(P))
     {
+        if (!Hit->World && Hit->Action!=EMapAction::Ignore) Chime(false);
         switch (Hit->Action)
         {
+        case EMapAction::Power: OpenLedger(true); break;
+        case EMapAction::Attributes: OpenLedger(false); break;
+        case EMapAction::Ledger: LedgerTap(Hit->Index); break;
         case EMapAction::Backpack: BackpackTap(Hit->Index); break;
         case EMapAction::Packs: OpenPacks(Hit->Index); break;
         case EMapAction::Timer:
@@ -404,7 +414,7 @@ void ASteppeHUD::Tap(FVector2D Pixel)
         }
         return;
     }
-    if (BackpackActive()) return;
+    if (BackpackActive() || Ledger.Motion.IsOpen()) return;
     if (Map->bCity) { Map->CityTap(Pixel); return; }
     if (Map->bSurvey)
     {
@@ -435,7 +445,7 @@ void ASteppeHUD::Markers()
             FVector2D P=Screen(Grid.Gates[I]);
             if (!Visible(P,18.)) continue;
             PassGlyph(P);
-            Button(P,36,28,EMapAction::Gate,I);
+            Button(P,36,28,EMapAction::Gate,I,true);
         }
     }
     for (int32 I=Grid.Sites.Num()-1; I>=0; --I)
@@ -451,17 +461,17 @@ void ASteppeHUD::Markers()
             double Half=FMath::Max(22.,Screen(S.Point+FVector2D(R,0)).X-P.X);
             double Top=Screen(S.Point+FVector2D(0,R)).Y;
             double Bottom=Screen(S.Point-FVector2D(0,R)).Y;
-            Button({P.X,(Bottom+Top)*.5},Half*2,Bottom-Top,EMapAction::Site,I);
+            Button({P.X,(Bottom+Top)*.5},Half*2,Bottom-Top,EMapAction::Site,I,true);
             double Crown=Screen(S.Point,20.*S.Scale).Y;
             if (Crown>=0 && Crown<Top)
-                Button({P.X,(P.Y+Crown)*.5},Half*1.25,P.Y-Crown,EMapAction::Site,I);
+                Button({P.X,(P.Y+Crown)*.5},Half*1.25,P.Y-Crown,EMapAction::Site,I,true);
         }
         else if (Visible(P))
         {
             double R=8+S.Tier*2;
             Disc(P,R+2,Ink); Disc(P,R,Color); Disc(P,R-2,Ink);
             SiteGlyph(P,S.Kind,R-3,Color);
-            Button(P,2*R+4,2*R+4,EMapAction::Site,I);
+            Button(P,2*R+4,2*R+4,EMapAction::Site,I,true);
         }
     }
     // Worksites stay clickable beyond the close view where their tags appear.
@@ -478,7 +488,7 @@ void ASteppeHUD::Markers()
             const FVector2D Rim=P+FVector2D(Radius,0);
             const double R=Screen(Rim,Grid.Height(P)-Grid.Height(Rim)).X-Base.X;
             const double HitRadius=FMath::Max(12.,R);
-            Button(Base-FVector2D(0,HitRadius*.24),2*HitRadius,2*HitRadius,EMapAction::Node,Id);
+            Button(Base-FVector2D(0,HitRadius*.24),2*HitRadius,2*HitRadius,EMapAction::Node,Id,true);
             if (D>=ResourceTagRange || !ResourceTag) continue;
 
             // Project a fixed point on the footprint and size the entire tag from its radius.
@@ -494,7 +504,7 @@ void ASteppeHUD::Markers()
             DrawTexture(ResourceTag,Origin.X-Pad,Origin.Y-Pad*.5,Pixels+2*Pad,Pixels+2*Pad,0,0,1,1,Tint(0x170d05,.76f));
             DrawTexture(ResourceTag,Origin.X,Origin.Y,Pixels,Pixels,0,0,1,1);
             Label(FString::FromInt(Cell.Level),Number,Size*(Cell.Level<10 ? .48 : .35),White,true,Size*.45,true);
-            Button(Center,.64*Size,Size,EMapAction::Node,Id);
+            Button(Center,.64*Size,Size,EMapAction::Node,Id,true);
         }
     }
 }
@@ -509,7 +519,7 @@ void ASteppeHUD::Atlas()
         const double L=LabelWidth(Text,13.5)+32;
         Frame(P,L,31);
         Label(Text,P,13.5,White,true,L-18);
-        Button(P,L,32,EMapAction::Region,I);
+        Button(P,L,32,EMapAction::Region,I,true);
     }
     for (int32 I=0; I<4; ++I)
     {
@@ -518,10 +528,11 @@ void ASteppeHUD::Atlas()
         FVector2D P=Screen(A);
         Frame(P,94,31,ZoneColors[0]);
         Label(FString(Local(TEXT("START "),TEXT("ЭХЛЭЛ ")))+FString::Chr('A'+I),P,14,White,true,78);
-        Button(P,94,32,EMapAction::Start,I);
+        Button(P,94,32,EMapAction::Start,I,true);
     }
     if (W-H<485 || Map->Distance<Map->Limit*.975) return;
     const double L=(W-H)*.25, R=W-L, Mid=H*.5;
+    for (double X:{L,R}) Button({X,Mid},232,370,EMapAction::Ignore);
     Frame({L,Mid},232,370);
     Frame({R,Mid},232,370);
     Label(Local(TEXT("LEVEL ZONES"),TEXT("БҮСИЙН ТҮВШИН")),{L,Mid-151},17,White);
@@ -608,7 +619,7 @@ void ASteppeHUD::Card()
     const double Gap=Radius+31.+Half.X+6.*Ease;
     FVector2D P(FMath::Clamp(Base.X+Side*Gap,Half.X+12,W-Half.X-12),
         FMath::Clamp(Base.Y-56.-17.*Ease,Half.Y+14,H-Half.Y-14));
-    if (P.X-Half.X<214 && P.Y-Half.Y<84) P.Y=84+Half.Y;
+    if (P.X-Half.X<438 && P.Y-Half.Y<84) P.Y=84+Half.Y;
     ResourceBounds=FBox2D((P-Half)*Scale,(P+Half)*Scale);
     Button(P,Half.X*2,Half.Y*2,EMapAction::Ignore);
 
@@ -631,7 +642,6 @@ void ASteppeHUD::Card()
     Pointer(13,.95,0xe7a953);
 
     using namespace SteppeUI;
-    const FUpgradeArt Art{*this,UpgradeTrim,Scale};
     PaperWindow(Origin,Width,Height,Local(Resource.Worksite,Resource.WorksiteMN));
     ItemIcon(Origin+FVector2D(58,103),C.Resource,62);
     Label(Local(Resource.Name,Resource.Mongolian),Origin+FVector2D(103,103),23,TextInk,false,154);
@@ -647,8 +657,8 @@ void ASteppeHUD::Card()
     const FString Caption=Amount ? FString(Local(TEXT("Gather +"),TEXT("Цуглуулах +")))+LexToString(Amount) :
         Map->SaveReadOnly() ? Local(TEXT("Save unavailable"),TEXT("Хадгалах боломжгүй")) :
         !Map->Reserves(Id) ? Local(TEXT("Depleted"),TEXT("Дууссан")) : Local(TEXT("Wallet full"),TEXT("Нөөц дүүрсэн"));
-    Art.Flat(Collect,182,48,Amount ? 0x23764e : 0x80644c,Amount && CityHover(Collect,182,48));
-    Label(Caption,Collect,20,Ivory,true,158);
+    ActionFaceAt(Collect,182,48,Amount ? SteppeCity::EActionColor::Collect : SteppeCity::EActionColor::Disabled,
+        Caption,19,TickMark);
     if (Amount) Button(Collect*Pop,182*Pop,48*Pop,EMapAction::Gather,Id);
 }
 
@@ -741,12 +751,17 @@ void ASteppeHUD::DrawHUD()
         DrawUpgrade();
         if (!UpgradeMotion.Visible(GetWorld()->GetTimeSeconds()) || Bag.Motion.Visible(GetWorld()->GetTimeSeconds())) DrawBackpack();
         DrawQuickUse();
+        DrawLedger();
+#if WITH_EDITOR || UE_BUILD_DEVELOPMENT
+        DrawCityDebug();
+#endif
         return;
     }
     if (Map->bSurvey) { Survey(); DrawBackpack(); DrawQuickUse(); return; }
     Markers();
     CityMarker();
     if (Map->Overhead()) Atlas();
+    DrawPowerBadge(W);
     MapButton();
     if (Map->Distance>=395)
     {
@@ -762,4 +777,8 @@ void ASteppeHUD::DrawHUD()
     Card();
     DrawBackpack();
     DrawQuickUse();
+    DrawLedger();
+#if WITH_EDITOR || UE_BUILD_DEVELOPMENT
+    DrawCityDebug();
+#endif
 }

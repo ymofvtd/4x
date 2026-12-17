@@ -68,14 +68,19 @@ public:
     }
 #endif
 private:
+    friend class ASteppeController;
+    bool BlocksPan(FVector2D Pixel) const;
     static constexpr uint32 Black=0x000000, White=0xffffff;
     struct FHit
     {
         FBox2D Box;
         EMapAction Action;
         int32 Index;
+        bool World;
+        int32 SelectionPlot;
     };
     TArray<FHit> Hits;
+    int32 DrawingPlot=INDEX_NONE;
     UPROPERTY(Transient) TObjectPtr<UFont> HudFont;
     UPROPERTY() TObjectPtr<UTexture2D> ResourceTag;
     UPROPERTY(Transient) TObjectPtr<UTexture2D> CityIcons;
@@ -108,7 +113,7 @@ private:
     void PassTag(FVector2D P,int32 Index);
     void SiteGlyph(FVector2D P,ESiteKind Kind,double Size,uint32 Color);
     void SiteTag(FVector2D P,int32 Index);
-    void Button(FVector2D P,double Width,double Height,EMapAction Action,int32 Index=0);
+    void Button(FVector2D P,double Width,double Height,EMapAction Action,int32 Index=0,bool World=false);
     const FHit* HitTest(FVector2D P) const;
     FVector2D Screen(FVector2D P,double Lift=0) const;
     void Markers();
@@ -121,6 +126,33 @@ private:
     void ProgressLine(FVector2D Start,double Width,double Completed,bool OnPaper);
     void PlotControls(double Field);
     void UpgradeArrow(FVector2D P,double Size,uint32 Color);
+    void ActionFaceAt(FVector2D P,double Width,double Height,SteppeCity::EActionColor Style,
+        const FString& Text,double Size,SteppeUI::FTrim Mark,bool Raised=false,bool Focused=false);
+    void PowerPreview(FVector2D P,double Width,int32 Plan,int32 Level,double Size);
+    void DrawPowerBadge(double Field);
+    void PowerChange(int64 NewValue,double Time);
+    void Chime(bool Reward);
+    struct FPowerDisplay
+    {
+        uint64 Epoch=MAX_uint64;
+        int64 From=0,To=0,Gain=0;
+        double Changed=-10;
+        int64 At(double Time) const;
+    } PowerDisplay;
+    struct FLedger
+    {
+        SteppeUI::FPopupMotion Motion;
+        int32 Tab=0,Resource=0,Detail=INDEX_NONE,Pressed=INDEX_NONE;
+        int32 Rows=0,Visible=0,First=0,SavedFirst=0;
+        bool Tracking=false,Dragged=false,Scrolling=false;
+        FVector2D Origin=FVector2D::ZeroVector;
+        FBox2D Bounds{ForceInit};
+        double ScrollOrigin=0,Step=1;
+    } Ledger;
+    bool LedgerInput();
+    void LedgerTap(int32 Control);
+    void DrawLedger();
+    void OpenLedger(bool Power);
     bool CityHover(FVector2D P,double Width,double Height) const
     {
         return FMath::Abs(Mouse.X-P.X)<Width*.5 && FMath::Abs(Mouse.Y-P.Y)<Height*.5;
@@ -199,6 +231,7 @@ private:
     void DrawConfirmation();
 #if WITH_EDITOR || UE_BUILD_DEVELOPMENT
     void DrawTestPanel();
+    void DrawCityDebug();
     void TestPanelTap(int32 Index);
 #endif
 };

@@ -5,6 +5,7 @@
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/SaveGame.h"
 #include "SteppeCity.h"
+#include "SteppeAttributes.h"
 #include "SteppeGrid.h"
 #include "SteppeWorkers.h"
 #include "SteppeGame.generated.h"
@@ -26,7 +27,19 @@ struct FSteppeBuild
     UPROPERTY() int32 Level=0;
     UPROPERTY() double Remaining=0; // Read-only V3 compatibility, in seconds.
     UPROPERTY() int64 SecondsLeft=0;
+    UPROPERTY() int64 Duration=0; // Paid duration at order time, independent of later balance changes.
     UPROPERTY() FGuid JobId;
+    // Keep the visible cargo stable when a cost reduction expires. Old saves
+    // have no receipt and can still render from their target level definition.
+    UPROPERTY() TArray<int64> PaidCosts;
+    SteppeCity::FCost DeliveryCost(int32 Plan) const
+    {
+        if (PaidCosts.Num()!=SteppeCity::ResourceCount)
+            return SteppeCity::Catalog[Plan].Cost(Level+1);
+        SteppeCity::FCost Cost;
+        for (int32 I=0; I<SteppeCity::ResourceCount; ++I) Cost.Units[I]=PaidCosts[I];
+        return Cost;
+    }
 };
 
 UCLASS()
@@ -53,6 +66,7 @@ public:
     UPROPERTY() bool Sandbox=false;
     UPROPERTY() bool FiniteTestSpeedups=false;
     UPROPERTY() int64 ClockOffset=0;
+    UPROPERTY() int64 BoostUntil=0;
 };
 
 #if WITH_EDITOR || UE_BUILD_DEVELOPMENT
@@ -60,7 +74,7 @@ enum class ESteppeTest : uint8 { Fill, Refill, Billion, Maximum, Empty, Clear, A
 #endif
 enum class EMapAction : uint8 { Toggle, Region, Zone, Start, Site, CycleSite, Gate, Find, Tier, Node,
     City, Catalog, Category, Preview, InspectPlan, Cancel, Remove, BuildingInfo, ViewUpgrade, GoToBuilding, Upgrade, Gather, Ignore,
-    Backpack, Packs, Timer, Speed };
+    Backpack, Packs, Timer, Speed, Power, Attributes, Ledger };
 
 UCLASS()
 class ASteppeController : public APlayerController
@@ -71,6 +85,7 @@ public:
     virtual void BeginPlay() override;
     virtual void EndPlay(const EEndPlayReason::Type Reason) override;
     virtual void PlayerTick(float Dt) override;
+    virtual void FlushPressedKeys() override;
     virtual void CalcCamera(float Dt, FMinimalViewInfo& View) override;
 
     void Action(EMapAction What, int32 Index=0);
@@ -91,7 +106,8 @@ public:
     bool bCity=false, bCatalog=false;
     bool bUpgradeOpen=false, bBuildingInfo=false;
     int32 CityGroup=0, Preview=INDEX_NONE, InspectedPlan=INDEX_NONE;
-    // A selected plot stays in place until a second press starts a move preview.
+    // Hold a selected building before dragging to relocate it.
+    int32 TowerCorner=INDEX_NONE;
     int32 SelectedPlot=INDEX_NONE, HoverTile=INDEX_NONE;
     bool MovingPlot() const { return SelectedPlot>=0 && Preview>=0; }
     bool bSaveFailed=false;
@@ -116,6 +132,18 @@ public:
     TArray<int32> ActivePlots() const;
     FVector RoofAt(int32 Plot) const;
     int64 Production(int32 Resource) const;
+    int64 DurationAt(int32 Plot) const;
+    int64 BuildSeconds(int32 Plan,int32 Level) const;
+    SteppeCity::FCost BuildCost(int32 Plan,int32 Level) const;
+    uint64 PowerEpoch() const { return LoadEpoch; }
+    int64 Power() const;
+    int64 Power(SteppeCity::EPower Category) const;
+    // Permanent progression systems publish replacement totals on change, never additive grants.
+    void PublishPower(SteppeCity::EPower Category,int64 Total);
+    void PublishModifiers(FName Source,TArray<SteppeCity::FAttributeEffect> Effects);
+    int64 PendingPower() const;
+    const TArray<SteppeCity::FPowerRow>& PowerRows() const;
+    const TArray<SteppeCity::FAttribute>& Attributes() const;
     int64 Stock(int32 Resource) const;
     int64 Reserves(int32 Id) const;
     int64 GatherAmount(int32 Id) const;
@@ -133,6 +161,12 @@ public:
     bool OrderUpgrade(int32 Plot,int64 ExpectedRevision,FGuid TransactionId);
 #if WITH_EDITOR || UE_BUILD_DEVELOPMENT
     bool CanTest() const;
+    bool DebugCity(const TArray<FString>& Args);
+    bool WorkerChecks();
+    bool TestLevel(int32 Plot,int32 Level);
+    bool TestDeveloped();
+    bool TestModifier(bool Enable);
+    bool CheckCityStats() const;
     bool IsTestProfile() const { return bTestProfile; }
     bool SwitchProfile(bool Test);
     bool TestAction(ESteppeTest Action,int32 Item=INDEX_NONE,FGuid JobId={},int64 Seconds=0);
@@ -144,6 +178,25 @@ private:
     FVector2D Goal{-10,4}, Press, Last, Anchor;
     double Target=119, PrevRange=119, Pitch=54, Aspect=1.6;
     bool bDrag=false, bMoved=false, bZoomToPoint=false;
+    friend class ASteppeHUD;
+    struct FPointerSample
+    {
+        FVector2D Pixel=FVector2D::ZeroVector;
+        bool Valid=false,Down=false,Pressed=false,Released=false,Touch=false;
+    } PointerInput;
+    double MouseSlop=8,TouchSlop=12,HoldSeconds=.36,PressedTime=0;
+    double PinchSpan=0,PointerDistance=0;
+    int32 Finger=INDEX_NONE,PressedCorner=INDEX_NONE;
+    bool bSuppressTouch=false,bPinchZoom=false;
+    EMapAction PressAction=EMapAction::Ignore;
+    int32 PressIndex=INDEX_NONE;
+    bool bHitControl=false;
+    void SamplePointer();
+    void CancelPointer();
+    void CityZoom(double Wheel,FVector2D P);
+    double DragThreshold() const;
+    void StartPointer(class ASteppeHUD& HUD,FVector2D P);
+    void ReleasePointer(class ASteppeHUD& HUD,FVector2D P);
     UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> Ground;
     UPROPERTY(Transient) TObjectPtr<UTexture2D> Overlay;
     int32 PaintedLayer=0;
@@ -158,8 +211,12 @@ private:
     UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> CityGround;
     UPROPERTY(Transient) TMap<int32,TObjectPtr<UMaterialInstanceDynamic>> BuildingMaterials;
     UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> GhostMaterial;
-    UPROPERTY(Transient) TObjectPtr<UStaticMesh> WorksiteMesh;
-    void UpdateWorksite(AStaticMeshActor* Building,UMaterialInstanceDynamic* Palette,bool Active);
+    friend struct FCityWorkers;
+    UPROPERTY(Transient) TMap<int32,TObjectPtr<UStaticMesh>> WorkProps;
+    UStaticMesh* WorkProp(int32 Kind);
+    void UpdateWorksite(int32 Plot,UMaterialInstanceDynamic* Palette);
+    void UpdateWorkStage(int32 Plot,int32 Stage);
+    void GrowDeliveryPool(int32 Count);
     UPROPERTY(Transient) TArray<TObjectPtr<class AStaticMeshActor>> Buildings;
     TArray<int32> Layout; // One plan per plot centre.
     TArray<int32> Owners; // Owning plot centre for every covered tile.
@@ -170,6 +227,14 @@ private:
     TSet<FGuid> Transactions;
     int32 RewardedHQ=1;
     int64 Serial=0, LastSettled=0, LastSaved=0;
+    uint64 LoadEpoch=0;
+    mutable SteppeCity::FCityStats Stats;
+    int64 BoostUntil=0;
+    TMap<FName,TArray<SteppeCity::FAttributeEffect>> ModifierSources;
+    void RefreshPower() const;
+    int64 BaseProduction(int32 Resource) const;
+    int64 Modified(SteppeCity::EAttribute Key,int64 Base,int32 Resource=INDEX_NONE,
+        TArray<SteppeCity::FModifier>* Breakdown=nullptr) const;
     TFunction<int64()> Clock;
     FString CitySlot=TEXT("CityLayoutV4");
     bool bReadOnlySave=false, bEconomyDirty=false;
@@ -180,6 +245,12 @@ private:
     bool StartUnlimitedCity();
     int64 ClockOffset=0;
     void FillStacks();
+    void RestoreTestBoost();
+    void CityDebugInput(class ASteppeHUD& HUD);
+    bool bDebugInput=false;
+    FString DebugMessage;
+    double DebugUntil=0;
+    void MilestoneTour(float Dt);
 #endif
     void ClearCity();
     void ResetCity(bool Test=false);
@@ -214,7 +285,7 @@ private:
     void UpdateBuildingMaterial(int32 Plot);
     void UpdatePlots();
     void UpdateGhost(int32 Tile);
-    int32 CityPick(FVector2D Pixel,bool bRoof,FVector2D* Hit=nullptr) const;
+    int32 CityPick(FVector2D Pixel,bool bRoof,FVector2D* Hit=nullptr,int32* Corner=nullptr) const;
     void SaveLayout();
     void LoadLayout(const FString& LegacySlot=FString(),const FString& V2Slot=FString(),const FString& V3Slot=FString());
     FGuid PlacementRequest;

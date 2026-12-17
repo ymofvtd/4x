@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('Play','Editor','Build','Package','Check','Tour','PassTour','CityTour','BagTour','City','Workers','CityFloor','CityHUD','UpgradeHUD','Nodes','Import','Materials')]
+    [ValidateSet('Play','Editor','Build','Package','Check','Tour','PassTour','CityTour','BagTour','MilestoneTour','City','Workers','CityFloor','CityHUD','UpgradeHUD','Nodes','Import','Materials')]
     [string]$Action='Play'
 )
 $ErrorActionPreference='Stop'
@@ -24,10 +24,11 @@ switch ($Action) {
     'Play' {
         Start-Process -FilePath $editor -ArgumentList ('"'+$project+'" -game -windowed -ResX=1440 -ResY=900 -nosplash')
     }
-    { $_ -in 'Check','Tour','PassTour','CityTour','BagTour' } {
+    { $_ -in 'Check','Tour','PassTour','CityTour','BagTour','MilestoneTour' } {
         $check=if ($Action -eq 'Tour') { '-SiteTour -log=SiteTour.log' }
                elseif ($Action -eq 'PassTour') { '-PassTour -log=PassTour.log' }
                elseif ($Action -eq 'CityTour') { '-CityTour -log=CityTour.log' }
+               elseif ($Action -eq 'MilestoneTour') { '-MilestoneTour -SteppeMN -UseFixedTimeStep -FPS=30 -log=MilestoneTour.log' }
                elseif ($Action -eq 'BagTour') { '-BagTour -log=BagTour.log' }
                else { '-log=SteppeCheck.log' }
         $log=Join-Path $root ('Saved\Logs\'+($check -split '=')[-1])

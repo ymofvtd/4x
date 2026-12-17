@@ -1,6 +1,9 @@
 #include "SteppeCity.h"
 #include "SteppeGame.h"
 #include "SteppeHUD.h"
+#include "SteppeWatchtower.h"
+#include "SteppeWorkProps.h"
+#include "Misc/PackageName.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
@@ -84,6 +87,11 @@ void ASteppeController::CreateCity()
     // Keep the workers in the same visibility group as the lawn and walls.
     FRandomStream Scatter(316);
     const TCHAR* Models[]={TEXT("Worker0"),TEXT("Worker1"),TEXT("Worker2"),TEXT("Worker3")};
+    const TCHAR* Residents[]={TEXT("Resident0"),TEXT("Resident1"),TEXT("Resident2"),TEXT("Resident3")};
+    static_assert(UE_ARRAY_COUNT(Models)==UE_ARRAY_COUNT(Residents));
+    for (int32 I=0; I<int32(UE_ARRAY_COUNT(Models)); ++I)
+        if (FPackageName::DoesPackageExist(FString(TEXT("/Game/City/SM_"))+Residents[I]))
+            Models[I]=Residents[I];
     for (int32 I=0; I<FCityWorkers::Population(Catalog[int32(EBuilding::Headquarters)].MaxLevel); ++I)
     {
         auto& Person=Workers.People.AddDefaulted_GetRef();
@@ -108,8 +116,36 @@ void ASteppeController::CreateCity()
 #endif
 }
 
+void ASteppeController::GrowDeliveryPool(int32 Count)
+{
+    // Allocate only on a rise in simultaneous demand. Actors and MIDs stay
+    // in the city visibility group and are reused across jobs and reloads.
+    while (Workers.Carriers.Num()<Count)
+    {
+        const int32 I=Workers.Carriers.Num();
+        const auto& Model=Workers.People[I%4];
+        auto& P=Workers.Carriers.AddDefaulted_GetRef();
+        P.Body=CityMesh(GetWorld(),nullptr,SteppeCity::Origin,.83);
+        P.Shadow=CityMesh(GetWorld(),nullptr,SteppeCity::Origin,.87);
+        CityActors.Add(P.Body);
+        CityActors.Add(P.Shadow);
+        P.Body->SetActorHiddenInGame(true);
+        P.Shadow->SetActorHiddenInGame(true);
+        auto* Body=P.Body->GetStaticMeshComponent();
+        Body->SetStaticMesh(Model.Body->GetStaticMeshComponent()->GetStaticMesh());
+        Body->SetBoundsScale(1.5f);
+        P.Shadow->GetStaticMeshComponent()->SetStaticMesh(Model.Shadow->GetStaticMeshComponent()->GetStaticMesh());
+        P.Material=Body->CreateDynamicMaterialInstance(0);
+        P.Load=SteppeProps::Attach(P.Body,Body,TEXT("Cargo"),nullptr,nullptr);
+        P.Cart=SteppeProps::Attach(P.Body,Body,TEXT("Cart"),WorkProp(SteppeProps::Cart),nullptr);
+        P.Cart->SetRelativeLocation(FVector(-113,0,0));
+    }
+}
+
 FVector ASteppeController::RoofAt(int32 Plot) const
 {
+    if (PlanAt(Plot)==int32(SteppeCity::EBuilding::Watchtower))
+        return SteppeCity::TowerRoof(Buildings[Plot],TowerCorner);
     const auto* Actor=Buildings[Plot].Get();
     const auto& Bounds=Actor->GetStaticMeshComponent()->Bounds;
     FVector Roof=Actor->GetActorLocation();
@@ -136,7 +172,6 @@ void ASteppeController::UpdateBuildingMaterial(int32 Plot)
     auto* Component=Buildings[Plot]->GetStaticMeshComponent();
     auto* Base=BuildingMaterials.FindChecked(Catalog[Plan].ScalePercent).Get();
     Component->SetMaterial(0,Base);
-    UpdateWorksite(Buildings[Plot],Base,State.SecondsLeft>0);
     if (State.SecondsLeft>0)
     {
         // A component would reuse its existing MID, which is shared by all
@@ -146,6 +181,9 @@ void ASteppeController::UpdateBuildingMaterial(int32 Plot)
         Work->SetVectorParameterValue(TEXT("Size"),FLinearColor::White*ModelScale(Plan));
         Work->SetVectorParameterValue(TEXT("PreviewTint"),FLinearColor(0,ModelScale(Plan),State.Level>0 ? 1.f : 0.f));
     }
+    if (Plan==int32(EBuilding::Watchtower))
+        SyncTowers(Buildings[Plot],State.Level,Component->GetMaterial(0));
+    UpdateWorksite(Plot,Base);
 }
 
 // The save loader can restore paid work without submitting a new order.
@@ -153,7 +191,7 @@ void ASteppeController::UpdateBuildingMaterial(int32 Plot)
 bool ASteppeController::InstallPlot(int32 Plot,int32 Plan,const FSteppeBuild& State)
 {
     using namespace SteppeCity;
-    if (!IsClear(Plot,Plan)) return false;
+    if (!IsClear(Plot,Plan) || (Plan==int32(EBuilding::Watchtower) && InstanceCount(Plan))) return false;
     auto* Actor=CityMesh(GetWorld(),Catalog[Plan].Key,Location(Plot,Plan),ModelScale(Plan));
     if (!Actor->GetStaticMeshComponent()->GetStaticMesh())
     {
@@ -178,11 +216,16 @@ bool ASteppeController::SetPlot(int32 Plot,int32 Plan,int32 From,int64 ExpectedR
     {
         if (BuildBlock(Plan)) return false;
         FSteppeBuild State;
-        State.SecondsLeft=Catalog[Plan].Duration(1);
-        if (State.SecondsLeft) State.JobId=FGuid::NewGuid();
+        State.SecondsLeft=State.Duration=BuildSeconds(Plan,1);
+        const auto Price=BuildCost(Plan,1);
+        if (State.SecondsLeft)
+        {
+            State.JobId=FGuid::NewGuid();
+            State.PaidCosts.Append(Price.Units,ResourceCount);
+        }
         else State.Level=1; // An older settlement without its HQ can place the free starter row.
         if (!InstallPlot(Plot,Plan,State)) return false;
-        Spend(Catalog[Plan].Cost(1));
+        Spend(Price);
         Commit(TransactionId);
         return true;
     }
@@ -247,6 +290,13 @@ void ASteppeController::ToggleCity()
     bCatalog=bDrag=bMoved=bZoomToPoint=false;
     for (auto& Actor:CityActors) Actor->SetActorHiddenInGame(!bCity);
     Workers.Active=0; // Reapply resident visibility after toggling the whole city.
+    Workers.HideCarriers();
+    if constexpr (!SteppeCity::WorkerBudget)
+        for (auto& Resident:Workers.People)
+        {
+            Resident.Body->SetActorHiddenInGame(true);
+            Resident.Shadow->SetActorHiddenInGame(true);
+        }
     for (auto& Actor:Buildings) if (Actor) Actor->SetActorHiddenInGame(!bCity);
     ShowPlan(INDEX_NONE);
     PanelShift=0;
@@ -263,6 +313,9 @@ void ASteppeController::ShowPlan(int32 Index,int32 Source)
         (Source==INDEX_NONE ? BuildBlock(Index)!=nullptr : !Progress.Contains(Source) || Layout[Source]!=Index)))
         Index=Source=INDEX_NONE;
     if (MovingPlot() && Buildings[SelectedPlot]) Buildings[SelectedPlot]->SetActorHiddenInGame(!bCity);
+    constexpr int32 Tower=int32(SteppeCity::EBuilding::Watchtower);
+    if (Preview==Tower && Index!=Tower) SteppeCity::SyncTowers(Display,-1,nullptr);
+    if (Source<0 || PlanAt(Source)!=Tower) TowerCorner=INDEX_NONE;
     SelectedPlot=Source;
     Preview=Index;
     bUpgradeOpen=bBuildingInfo=false;
@@ -277,6 +330,7 @@ void ASteppeController::ShowPlan(int32 Index,int32 Source)
         Display->SetActorScale3D(FVector(SteppeCity::ModelScale(Index)));
         GhostMaterial->SetVectorParameterValue(TEXT("Size"),FLinearColor::White*SteppeCity::ModelScale(Index));
         Component->SetMaterial(0,GhostMaterial);
+        if (Index==Tower) SteppeCity::SyncTowers(Display,0,GhostMaterial);
     }
     UpdateGhost(INDEX_NONE);
 }
@@ -326,8 +380,12 @@ void ASteppeController::UpdateGhost(int32 Tile)
     const bool bValid=CanPlace(Tile);
     if (MovingPlot()) Buildings[SelectedPlot]->SetActorHiddenInGame(!bCity || bValid);
     Display->SetActorHiddenInGame(!bValid);
-    if (bValid) Display->SetActorLocation(Location(Tile,Preview));
-    // Hover shows the name in the HUD. Only the selected plot gets a gold outline.
+    if (bValid)
+    {
+        Display->SetActorLocation(Location(Tile,Preview));
+        if (Preview==int32(EBuilding::Watchtower)) SyncTowers(Display,0,GhostMaterial);
+    }
+    // Hovering leaves the city clear. Only a selection gets a gold outline.
     const int32 Plot=Preview>=0 ? Tile : SelectedPlot;
     const int32 Plan=Preview>=0 ? Preview : PlanAt(Plot);
     const int32 Highlight=Plot<0 ? 0 : bValid ? Preview+1 : Preview>=0 ? -1 : -2;
@@ -337,7 +395,7 @@ void ASteppeController::UpdateGhost(int32 Tile)
         FLinearColor(bCatalog || Preview>=0,SelectedPlot+1,IsSettlement(Plan) ? 256*Catalog[Plan].Size+Catalog[Plan].ScalePercent : 0));
 }
 
-int32 ASteppeController::CityPick(FVector2D Pixel,bool bRoof,FVector2D* Hit) const
+int32 ASteppeController::CityPick(FVector2D Pixel,bool bRoof,FVector2D* Hit,int32* Corner) const
 {
     using namespace SteppeCity;
     FVector Ray,Dir;
@@ -358,6 +416,16 @@ int32 ASteppeController::CityPick(FVector2D Pixel,bool bRoof,FVector2D* Hit) con
         return Y*Columns+X;
     }
     const int32 Tile=TileAt(Point);
+    if (Corner) *Corner=INDEX_NONE;
+    if (bRoof)
+        for (const auto& Pair:Progress)
+        {
+            if (Layout[Pair.Key]!=int32(EBuilding::Watchtower)) continue;
+            const int32 Index=TowerHit(Buildings[Pair.Key],Ray,GroundHit);
+            if (Index<0) break;
+            if (Corner) *Corner=Index;
+            return Pair.Key;
+        }
     // A click on a tall roof can land on the grass behind it.
     if (bRoof && PlanAt(Tile)<0)
     {
@@ -374,7 +442,7 @@ int32 ASteppeController::CityPick(FVector2D Pixel,bool bRoof,FVector2D* Hit) con
 
 void ASteppeController::CityTap(FVector2D Pixel)
 {
-    const int32 Tile=CityPick(Pixel,Preview<0);
+    const int32 Tile=CityPick(Pixel,Preview<0,nullptr,&TowerCorner);
     if (Preview<0)
     {
         ShowPlan(INDEX_NONE,PlotAt(Tile));
@@ -400,36 +468,40 @@ void ASteppeController::CityTap(FVector2D Pixel)
 
 void ASteppeController::CityPointer(ASteppeHUD& HUD,FVector2D P,int32 Height,bool bPressed,bool bReleased)
 {
-    const bool bOver=HUD.OverHUD(P);
+    bool bOver=HUD.OverHUD(P);
     if (bPressed)
     {
-        bDrag=true; bMoved=false; Press=Last=P;
-        bPressOnUI=bOver;
-        FVector2D Hit;
-        PressedPlot=(!bOver && Preview<0) ? PlotAt(CityPick(P,true,&Hit)) : INDEX_NONE;
-        if (PressedPlot>=0 && PressedPlot==SelectedPlot)
-            GrabOffset=Hit-SteppeCity::PlotCentre(SelectedPlot,PlanAt(SelectedPlot));
+        StartPointer(HUD,P);
+        if (!bPressOnUI && Preview<0)
+        {
+            FVector2D Hit;
+            PressedPlot=PlotAt(CityPick(P,true,&Hit,&PressedCorner));
+            if (PressedPlot>=0 && PressedPlot==SelectedPlot)
+                GrabOffset=Hit-SteppeCity::PlotCentre(SelectedPlot,PlanAt(SelectedPlot));
+        }
     }
     if (bDrag)
     {
-        // Allow more hand movement on buildings without delaying ground pans or HUD clicks.
-        const double Threshold=PressedPlot>=0 ? FMath::Max(10.,12.*Height/900.) : 6.;
-        if (!bMoved && FVector2D::DistSquared(Press,P)>FMath::Square(Threshold))
+        PointerDistance=FVector2D::Distance(Press,P);
+        if (!bMoved && PointerDistance>DragThreshold())
         {
             bMoved=true;
-            if (PressedPlot>=0 && PressedPlot==SelectedPlot)
-                ShowPlan(PlanAt(SelectedPlot),SelectedPlot);
-            else if (SelectedPlot>=0 && Preview<0)
+            const bool Held=GetWorld()->GetRealTimeSeconds()-PressedTime>=HoldSeconds;
+            if (!bPressOnUI && Held && PressedPlot>=0 && PressedPlot==SelectedPlot && PressedCorner<0)
             {
-                // A pan dismisses the selection, including a drag off an action or preview.
-                // ShowPlan ends the gesture, so retain this drag until release.
+                ShowPlan(PlanAt(SelectedPlot),SelectedPlot);
+                bOver=HUD.OverHUD(P);
+            }
+            else if (!bPressOnUI && SelectedPlot>=0 && Preview<0)
+            {
                 ShowPlan(INDEX_NONE);
                 bDrag=true;
-                bPressOnUI=false;
-                PressedPlot=INDEX_NONE;
             }
+            else if (bPressOnUI && bUpgradeOpen) bUpgradeOpen=false;
+            else if (bPressOnUI && !bCatalog && SelectedPlot>=0 && bBuildingInfo) bBuildingInfo=false;
+            PressedPlot=PressedCorner=INDEX_NONE;
         }
-        if (bMoved && !bPressOnUI && PressedPlot<0)
+        if (bMoved && !bPressOnUI && !MovingPlot())
         {
             bZoomToPoint=false;
             CityGoal+=FVector2D(Last.X-P.X,(P.Y-Last.Y)/FMath::Sin(FMath::DegreesToRadians(SteppeCity::Tilt)))*(CitySpan/Height);
@@ -437,9 +509,8 @@ void ASteppeController::CityPointer(ASteppeHUD& HUD,FVector2D P,int32 Height,boo
         Last=P;
         if (bReleased)
         {
-            if (!bMoved && bOver==bPressOnUI) HUD.Tap(PressedPlot>=0 ? Press : P);
+            if (!bMoved) ReleasePointer(HUD,P);
             else if (MovingPlot() && !bOver) CityTap(P);
-            // An invalid drop, including over the HUD, keeps the original plot selected.
             if (MovingPlot()) ShowPlan(INDEX_NONE,SelectedPlot);
             bDrag=false;
         }
@@ -469,11 +540,10 @@ void ASteppeController::CityInput(double Dt)
             bUpgradeOpen=bDrag=false;
             return;
         }
-        FVector2D Pixel;
         auto* HUD=Cast<ASteppeHUD>(GetHUD());
-        if (HUD && GetMousePosition(Pixel.X,Pixel.Y))
-            CityPointer(*HUD,Pixel,Height,WasInputKeyJustPressed(EKeys::LeftMouseButton),WasInputKeyJustReleased(EKeys::LeftMouseButton));
-        if (!IsInputKeyDown(EKeys::LeftMouseButton)) bDrag=false;
+        if (HUD && PointerInput.Valid)
+            CityPointer(*HUD,PointerInput.Pixel,Height,PointerInput.Pressed,PointerInput.Released);
+        if (!PointerInput.Down) bDrag=false;
         return;
     }
     if (WasInputKeyJustPressed(EKeys::C)) Action(EMapAction::Catalog);
@@ -504,26 +574,16 @@ void ASteppeController::CityInput(double Dt)
     CityGoal+=Pan.GetSafeNormal()*(CitySpan*.86*Dt);
 
     auto* HUD=Cast<ASteppeHUD>(GetHUD());
-    FVector2D P;
-    if (HUD && GetMousePosition(P.X,P.Y))
+    const FVector2D P=PointerInput.Pixel;
+    if (HUD && PointerInput.Valid)
     {
         float Wheel=GetInputAnalogKeyState(EKeys::MouseWheelAxis);
         if (!Wheel) Wheel=WasInputKeyJustPressed(EKeys::MouseScrollUp)-WasInputKeyJustPressed(EKeys::MouseScrollDown);
         if (Wheel && bCatalog && P.X>=Width-SteppeCity::PanelWidth*Scale)
             Action(EMapAction::Category,(CityGroup+(Wheel<0?1:-1)+SteppeCity::Groups)%SteppeCity::Groups);
-        else if (Wheel && !HUD->OverHUD(P))
-        {
-            CityTarget=FMath::Clamp(CityTarget*FMath::Exp(-.185*Wheel),7.,78.);
-            FVector Ray,Dir;
-            bZoomToPoint=DeprojectScreenPositionToWorld(P.X,P.Y,Ray,Dir) && Dir.Z<-.01;
-            if (bZoomToPoint)
-            {
-                const FVector Hit=(Ray-Dir*(Ray.Z/Dir.Z)-SteppeCity::Origin)*.01;
-                Anchor={Hit.Y,Hit.X};
-            }
-        }
-        CityPointer(*HUD,P,Height,WasInputKeyJustPressed(EKeys::LeftMouseButton),WasInputKeyJustReleased(EKeys::LeftMouseButton));
-        if (!IsInputKeyDown(EKeys::LeftMouseButton)) bDrag=false;
+        else if (Wheel && !HUD->BlocksPan(P)) CityZoom(Wheel,P);
+        CityPointer(*HUD,P,Height,PointerInput.Pressed,PointerInput.Released);
+        if (!PointerInput.Down) bDrag=false;
     }
     else
     {

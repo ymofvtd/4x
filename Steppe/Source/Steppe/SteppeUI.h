@@ -23,6 +23,8 @@ constexpr FTrim CheckMark{448,0,56,56}, NextLevel{440,64,64,40}, Chevrons{384,72
 constexpr FTrim ParchmentCard{0,136,128,104}, ShortageCard{136,136,128,104};
 constexpr FTrim Knot{272,136,96,96}, Corner{392,136,112,84}, Finial{272,88,40,40};
 constexpr FTrim Jade{0,248,144,72}, DisabledButton{152,248,144,72}, Shade{312,248,192,192};
+constexpr FTrim Tamga{0,400,108,108}, StatsMark{116,404,40,40}, Parcel{164,404,40,40};
+constexpr FTrim Cross{212,404,40,40}, TickMark{260,404,40,40}, ActionFace{116,452,124,56};
 
 struct FUpgradeArt
 {

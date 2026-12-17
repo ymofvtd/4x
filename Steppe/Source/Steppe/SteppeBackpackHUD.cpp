@@ -297,10 +297,9 @@ bool ASteppeHUD::BackpackInput()
         if (Key(EKeys::Escape) || Key(EKeys::RightMouseButton) || Key(EKeys::B)) QuickTap(Decline);
         else
         {
-            FVector2D Pixel;
-            if (Map->GetMousePosition(Pixel.X,Pixel.Y))
-                BackpackPointer(Pixel,Key(EKeys::LeftMouseButton),Map->WasInputKeyJustReleased(EKeys::LeftMouseButton));
-            if (!Map->IsInputKeyDown(EKeys::LeftMouseButton)) Bag.bTracking=false;
+            const auto& Sample=Map->PointerInput;
+            if (Sample.Valid) BackpackPointer(Sample.Pixel,Sample.Pressed,Sample.Released);
+            if (!Sample.Down) Bag.bTracking=false;
         }
         return true;
     }
@@ -367,10 +366,9 @@ bool ASteppeHUD::BackpackInput()
         if (!Wheel) Wheel=Key(EKeys::MouseScrollUp)-Key(EKeys::MouseScrollDown);
         if (Wheel) ScrollItems(Wheel>0 ? -1 : 1);
     }
-    FVector2D Pos;
-    if (Map->GetMousePosition(Pos.X,Pos.Y))
-        BackpackPointer(Pos,Key(EKeys::LeftMouseButton),Map->WasInputKeyJustReleased(EKeys::LeftMouseButton));
-    if (!Map->IsInputKeyDown(EKeys::LeftMouseButton))
+    const auto& Sample=Map->PointerInput;
+    if (Sample.Valid) BackpackPointer(Sample.Pixel,Sample.Pressed,Sample.Released);
+    if (!Sample.Down)
     {
         Bag.bTracking=false;
         Bag.RowOffset=0;
@@ -397,7 +395,7 @@ void ASteppeHUD::BackpackPointer(FVector2D Pixel,bool Pressed,bool Released)
             Bag.ScrollTrack.IsInside(Point) ? Bag.ThumbStep*Scale : 0.;
     }
     if (!Bag.bTracking) return;
-    if (!Bag.bDragged && FVector2D::DistSquared(Bag.PressOrigin,Pixel)>FMath::Square(12.*Scale))
+    if (!Bag.bDragged && FVector2D::DistSquared(Bag.PressOrigin,Pixel)>FMath::Square(Map->DragThreshold()))
     {
         Bag.bDragged=true;
         // Only floating confirmations dismiss on drag. Never release through
@@ -440,12 +438,24 @@ void ASteppeHUD::BagButton(FVector2D P,double Width,double Height,int32 Index,co
     using namespace SteppeUI;
     const FUpgradeArt Art{*this,UpgradeTrim,Scale};
     const bool Hover=bEnabled && CityHover(P,Width,Height);
-    if (bPrimary || !bEnabled)
-        Art.Action(P,Width,Height,bEnabled,Hover);
+    using SteppeCity::EActionColor;
+    using namespace SatchelUI;
+    if (Index==Decline || Index==Apply || Index==Accept || Index==Automatic ||
+        Index>=SpeedUseBase || ((Index==Timers || Index==Supplies) && bPrimary))
+    {
+        const bool Fast=Quick.Motion.IsOpen() ? Quick.Target.Job.IsValid() : IsSpeed(Bag.Item);
+        const EActionColor Style=!bEnabled ? EActionColor::Disabled : Index==Decline ? EActionColor::Cancel :
+            Fast ? EActionColor::Speed : EActionColor::Obtain;
+        ActionFaceAt(P,Width,Height,Style,Text,Height>=50 ? 21 : 17,
+            Index==Decline ? Cross : Fast ? FastForward : Parcel,bPrimary && Height>=42);
+    }
     else
-        Art.Slice(ParchmentCard,P.X-Width*.5,P.Y-Height*.5,Width,Height,15,
+    {
+        if (bPrimary) Art.Action(P,Width,Height,bEnabled,Hover);
+        else Art.Slice(ParchmentCard,P.X-Width*.5,P.Y-Height*.5,Width,Height,15,
             Hover ? FLinearColor(1.09f,1.14f,1.22f) : FLinearColor::White);
-    Label(Text,P-FVector2D(0,1),Height>=50 ? 22 : 17,bPrimary || !bEnabled ? Ivory : TextInk,true,Width-16);
+        Label(Text,P-FVector2D(0,1),Height>=50 ? 22 : 17,bPrimary ? Ivory : TextInk,true,Width-16);
+    }
     if (bEnabled) Button(P,Width,Height,EMapAction::Backpack,Index);
 }
 
@@ -632,7 +642,7 @@ void ASteppeHUD::DrawSpeedupMenu(int32 Plot,bool Compact)
     BuildingArt({Start-65,T+151},Design,104);
     const FString Name=FString(Local(Plan.Name,Plan.Mongolian))+Local(TEXT("   ·   Level "),TEXT("   ·   Түвшин "))+LexToString(Target);
     Label(Name,{C+50,T+130},22,TextInk,true,Bar);
-    const double Completed=FMath::Clamp(1.-double(Remaining)/FMath::Max<int64>(1,Plan.Duration(Target)),0.,1.);
+    const double Completed=FMath::Clamp(1.-double(Remaining)/FMath::Max<int64>(1,Map->DurationAt(Plot)),0.,1.);
     Label(SteppeCity::Countdown(Remaining,Mongolian),{C+50,T+163},21,Green,true,Bar-16);
     ProgressLine({Start,T+187},Bar,Completed,true);
 
@@ -982,7 +992,7 @@ void ASteppeHUD::DrawBackpack()
 #if WITH_EDITOR || UE_BUILD_DEVELOPMENT
         if (Map->IsTestProfile())
         {
-            const FVector2D Badge=Map->bCity ? FVector2D(96,94) : P-FVector2D(142,0);
+            const FVector2D Badge=Map->bCity ? FVector2D(96,H-39) : P-FVector2D(142,0);
             Panel(Badge,174,34,Black);
             Label(Local(TEXT("TEST   ·   F8"),TEXT("ТУРШИЛТ   ·   F8")),Badge,16,Ivory);
             Button(Badge,174,34,EMapAction::Backpack,Tools);

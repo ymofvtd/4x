@@ -66,7 +66,13 @@ void ASteppeHUD::PlotControls(double Field)
         const int64 Left=Map->RemainingAt(Plot);
         const bool Picked=Plot==Selected;
         const double Radius=Plan.Size*TileSize*50;
-        const FVector Ground=Location(Plot,Design);
+        FVector Ground=Location(Plot,Design);
+        if (Design==int32(EBuilding::Watchtower) && Map->TowerCorner>=0)
+        {
+            const FVector Top=Map->RoofAt(Plot);
+            Ground.X=Top.X;
+            Ground.Y=Top.Y;
+        }
         FVector2D Front,Side,Roof;
         if (!Map->ProjectWorldLocationToScreen(Ground-FVector(Radius,0,0),Front) ||
             !Map->ProjectWorldLocationToScreen(Ground+FVector(0,Radius,0),Side) ||
@@ -86,7 +92,7 @@ void ASteppeHUD::PlotControls(double Field)
         {
             TimerJobs.Add(Plot,Map->JobAt(Plot));
             const bool Hover=Map->Preview<0 && CityHover({X,Y},Width,Height+6);
-            const double Fill=FMath::Clamp(1.-double(Left)/FMath::Max<int64>(1,Plan.Duration(Level+1)),0.,1.);
+            const double Fill=FMath::Clamp(1.-double(Left)/FMath::Max<int64>(1,Map->DurationAt(Plot)),0.,1.);
             const double Start=X-Width*.5+Height, Track=Width-Height-3;
             ProgressLine({Start,Y+Height*.35},Track,Fill,false);
             FString Clock=Countdown(Left,Mongolian);
@@ -136,6 +142,7 @@ void ASteppeHUD::DrawPlotPopup(const FPlotPopup& Popup,double Field,double Time)
     using namespace SteppeUI;
     TGuardValue<float> Fade(Canvas->Canvas->AlphaModulate,Popup.Motion.Opacity(Time));
     const int32 Plot=Popup.Plot,Design=Popup.Design,Level=Popup.Level;
+    TGuardValue<int32> OwnerPlot(DrawingPlot,Plot);
     const bool Left=Popup.Busy;
     const auto& Plan=Catalog[Design];
     const double Y=Popup.Y;
@@ -149,7 +156,8 @@ void ASteppeHUD::DrawPlotPopup(const FPlotPopup& Popup,double Field,double Time)
     const double NameWidth=FMath::Min(210.,LabelWidth(Name,20));
     const double RankWidth=FMath::Min(114.,LabelWidth(Rank,17));
     const double TitleWidth=NameWidth+RankWidth+64;
-    const double Margin=FMath::Max(191.,TitleWidth*.5+8);
+    const bool Headquarters=Design==int32(EBuilding::Headquarters);
+    const double Margin=FMath::Max(Headquarters ? 243. : 191.,TitleWidth*.5+8);
     const double Center=FMath::Clamp(Popup.X,Margin,Popup.Right-Margin);
     const double Top=FMath::Clamp(Popup.RoofY-41.,102.,Y-50.)-18*Rise;
     const FVector2D Ribbon(Center,Top);
@@ -161,33 +169,33 @@ void ASteppeHUD::DrawPlotPopup(const FPlotPopup& Popup,double Field,double Time)
     Label(Rank,{Divider+13+RankWidth*.5,Top},17,Sun,true,RankWidth);
     Button(Ribbon,TitleWidth,44,EMapAction::Cancel);
 
-    // The two actions slide out from the footprint. Hit boxes follow the visible controls.
+    // The actions slide out from the footprint. Hit boxes follow the visible controls.
     const bool Maxed=Level>=Plan.MaxLevel;
     const FString InfoText=Local(TEXT("Info"),TEXT("Мэдээлэл"));
     const FString MainText=Left ? Local(TEXT("Speed up"),TEXT("Хурдасгах")) :
         Local(TEXT("Upgrade"),TEXT("Сайжруулах"));
-    const double ButtonWidth=FMath::Clamp(LabelWidth(MainText,18)+62,134.,156.);
-    // Keep the line through the footprint clear for selecting or dropping the next plot.
-    const double Spread=ButtonWidth*.5+18;
-    auto Action=[&](double DX,double Delay,FTrim Mark,const FString& Text,
-        uint32 Color,EMapAction What,int32 Index) {
+    const int32 Actions=1+int(!Maxed)+int(Headquarters);
+    const double Wide=Headquarters ? 174. : 0.;
+    const double ButtonWidth=FMath::Min(148.,(Field-Wide-42.)/(Maxed ? 1 : 2));
+    const double Full=(Maxed?1:2)*ButtonWidth+Wide+10*(Actions-1);
+    double Start=FMath::Clamp(Center-Full*.5,5.,Field-Full-5.);
+    auto Action=[&](double Width,double Delay,FTrim Mark,const FString& Text,
+        EActionColor Style,EMapAction What,int32 Index) {
         const double Offset=Popup.Motion.Offset(Time,Delay);
-        const double Pop=1.+.27*Offset;
-        const FVector2D P(Center+DX*Pop,Y+(Left?61:34)+20*Offset);
-        const double ActionW=ButtonWidth*Pop,ActionH=50*Pop;
-        const bool Hover=Popup.Motion.IsOpen() && CityHover(P,ActionW,ActionH);
-        Art.Flat(P+FVector2D(0,3*Pop),ActionW,ActionH,0x152b2d);
-        Art.Flat(P,ActionW,ActionH,Color,Hover);
-        const double TextWidth=FMath::Min(LabelWidth(Text,18),ButtonWidth-52);
-        Art.Draw(Mark,P.X-(TextWidth*.5+18)*Pop,P.Y-14*Pop,28*Pop,28*Pop,FLinearColor(1.f,.91f,.68f));
-        Label(Text,P+FVector2D(18*Pop,0),18*Pop,Ivory,true,(ButtonWidth-52)*Pop);
-        Button(P,ActionW,ActionH,What,Index);
+        const double Pop=1.+.18*Offset;
+        const FVector2D P(Start+Width*.5,Y+(Left?61:38)+20*Offset);
+        Start+=Width+10;
+        ActionFaceAt(P,Width*Pop,50*Pop,Style,Text,18*Pop,Mark,false,
+            What==EMapAction::BuildingInfo && Popup.Info.IsOpen());
+        Button(P,Width*Pop,50*Pop,What,Index);
     };
-    Action(Maxed?0:-Spread,0,InfoMark,InfoText,
-        Popup.Info.IsOpen()?0x277995:0x205577,EMapAction::BuildingInfo,0);
+    Action(ButtonWidth,0,InfoMark,InfoText,EActionColor::Info,EMapAction::BuildingInfo,0);
+    if (Headquarters)
+        Action(Wide,.015,StatsMark,Local(TEXT("City Attributes"),TEXT("Хотын үзүүлэлт")),
+            EActionColor::Info,EMapAction::Attributes,0);
     if (!Maxed)
-        Action(Spread,.025,Left?FastForward:Chevrons,MainText,
-            Left?0xa96017:0x218154,Left?EMapAction::Speed:EMapAction::ViewUpgrade,Left?Plot:0);
+        Action(ButtonWidth,.025,Left?FastForward:Chevrons,MainText,
+            Left?EActionColor::Speed:EActionColor::Build,Left?EMapAction::Speed:EMapAction::ViewUpgrade,Left?Plot:0);
 
     if (!Popup.Motion.IsOpen()) Hits.SetNum(Before,EAllowShrinking::No);
     if (!Popup.Info.Visible(Time)) return;
@@ -195,7 +203,7 @@ void ASteppeHUD::DrawPlotPopup(const FPlotPopup& Popup,double Field,double Time)
     const int32 BeforeInfo=Hits.Num();
     TGuardValue<float> InfoFade(Canvas->Canvas->AlphaModulate,Popup.Info.Opacity(Time));
     const bool Removable=Design!=int32(EBuilding::Headquarters);
-    const double CardW=468,CardH=Removable?292:268;
+    const double CardW=468,CardH=Removable?332:308;
     const double CardX=Center<Field*.5 ? FMath::Max(6.,Field-CardW-(Map->bCatalog?12:98)) : 10.;
     const bool Above=Y+100>H-CardH-96;
     const double CardY=(Above ? 88. : H-CardH-(CardX>16 && !Map->bCatalog ? 94. : 20.))
@@ -231,13 +239,13 @@ void ASteppeHUD::DrawPlotPopup(const FPlotPopup& Popup,double Field,double Time)
     if (Split<Description.Len())
         Label(Description.Mid(Split+1),CardOrigin+FVector2D(CardW*.5,214),17,TextInk,true,CardW-52);
     Box(CardX+24,CardY+232,CardW-48,1,Ochre);
-    const double Bottom=CardY+(Removable?257:246);
-    Label(Local(TEXT("Drag to move"),TEXT("Чирж зөөнө")),{CardX+33,Bottom},16,Bronze,false,155);
+    PowerPreview({CardX+CardW*.5,CardY+256},CardW-58,Design,Level,18);
+    const double Bottom=CardY+(Removable?297:284);
+    Label(Local(TEXT("Hold, then drag to move"),TEXT("Удаан дарж чирнэ")),{CardX+27,Bottom},16,Bronze,false,184);
     if (Removable)
     {
         const FVector2D Remove(CardX+332,Bottom);
-        Art.Flat(Remove,216,40,0x99452c,CityHover(Remove,216,40));
-        Label(Local(TEXT("Remove without refund"),TEXT("Нөөц буцаалгүй буулгах")),Remove,16,Ivory,true,198);
+        ActionFaceAt(Remove,216,40,EActionColor::Cancel,Local(TEXT("Remove without refund"),TEXT("Нөөц буцаалгүй буулгах")),16,Cross);
         Button(Remove,216,40,EMapAction::Remove);
     }
     if (!Popup.Info.IsOpen()) Hits.SetNum(BeforeInfo,EAllowShrinking::No);

@@ -1,5 +1,16 @@
 <svg width="512" height="512" viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg">
   <defs>
+    <linearGradient id="enamel" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#13999a"/>
+      <stop offset="48%" stop-color="#075269"/>
+      <stop offset="100%" stop-color="#081d38"/>
+    </linearGradient>
+    <linearGradient id="gilt" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#fffbd8"/>
+      <stop offset="32%" stop-color="#fff192"/>
+      <stop offset="74%" stop-color="#ffc044"/>
+      <stop offset="100%" stop-color="#ed8627"/>
+    </linearGradient>
     <linearGradient id="metal" x1="0%" y1="0%" x2="0%" y2="100%">
       <stop offset="0%" stop-color="#fff2b1"/>
       <stop offset="15%" stop-color="#eda944"/>
@@ -126,5 +137,28 @@
   <g transform="translate(272 88)" fill="none" stroke="url(#bronze)" stroke-width="2.5">
     <path d="M4 20L20 4L36 20L20 36ZM12 20L20 12L28 20L20 28Z"/>
     <path d="M20 1V15M20 25V39M1 20H15M25 20H39"/>
+  </g>
+  <!-- Sun above two inward curling ram horns and the diamond of the roof wheel. -->
+  <g transform="translate(0 400)">
+    <circle cx="54" cy="55" r="52" fill="#361f19"/>
+    <circle cx="54" cy="53" r="50" fill="url(#metal)" stroke="#ffe3a0" stroke-width="1.8"/>
+    <circle cx="54" cy="53" r="44" fill="url(#enamel)" stroke="#673c18" stroke-width="2"/>
+    <circle cx="54" cy="53" r="41.5" fill="none" stroke="#ffcf6a" stroke-width="1.4"/>
+    <path d="M54 5L59 10L54 15L49 10Z M54 91L59 96L54 101L49 96Z M4 53L10 47L16 53L10 59Z M92 53L98 47L104 53L98 59Z" fill="#fff29e" stroke="#91551a"/>
+    <circle cx="54" cy="28" r="9" fill="url(#gilt)" stroke="#844419" stroke-width="1.4"/>
+    <path d="M54 46Q38 46 29 27Q34 31 38 27Q54 49 70 27Q74 31 79 27Q70 46 54 46Z" fill="url(#gilt)"/>
+    <path d="M54 46L76 66L54 88L32 66Z M54 57L45 66L54 76L63 66Z M38 54Q22 42 31 59Q13 51 23 40Q31 34 46 48Z M70 54Q86 42 77 59Q95 51 85 40Q77 34 62 48Z" fill-rule="evenodd" fill="url(#gilt)" stroke="#612f14" stroke-width="1.2"/>
+    <path d="M36 65L54 48L72 65" fill="none" stroke="#fffad3" stroke-width="2"/>
+    <path d="M54 61L59 66L54 71L49 66Z" fill="#65fff8"/>
+  </g>
+  <g transform="translate(116 404)" fill="#fff">
+    <path d="M2 18H11V36H2ZM15 11H24V36H15ZM28 3H37V36H28Z"/>
+    <path transform="translate(48 0)" d="M5 19H35L32 37H8ZM1 11H39V17H1ZM16 0H24V8H16Z M8 2L13 8H8L4 2ZM32 2L27 8H32L36 2Z"/>
+    <path transform="translate(96 0)" d="M3 8L8 3L20 15L32 3L37 8L25 20L37 32L32 37L20 25L8 37L3 32L15 20Z"/>
+    <path transform="translate(144 0)" d="M3 20L9 14L17 23L32 5L38 11L17 35Z"/>
+  </g>
+  <!-- Inner mask for the brass-edged action. The game supplies its pigment. -->
+  <g transform="translate(116 452)">
+    <path d="M9 1H115L123 9V47L115 55H9L1 47V9Z" fill="url(#soft)"/>
   </g>
 </svg>

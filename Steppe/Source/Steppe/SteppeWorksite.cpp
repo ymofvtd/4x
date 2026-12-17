@@ -1,4 +1,6 @@
 #include "SteppeGame.h"
+#include "SteppeWatchtower.h"
+#include "SteppeWorkProps.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMeshActor.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -10,7 +12,7 @@ namespace
 // Use the same model metres, palette and UV0 animation channels as the city kit
 // (Tools/Sites/activity.py and CityMotion.hlsl). The whole crew is one draw per
 // active plot. The shader offsets its motion by world position.
-enum class ERig { Fixed, Lift, Swing };
+enum class ERig { Fixed, Lift, Swing, Wind, Dust };
 
 FVector2f WorksiteUV(FVector P,ERig Rig)
 {
@@ -18,65 +20,14 @@ FVector2f WorksiteUV(FVector P,ERig Rig)
     if (Rig==ERig::Lift) return {75.5f,P.Z>4.5 ? 0.f : 1.2f};
     // Swing both sleeves and the mallet about the carpenter's shoulders.
     if (Rig==ERig::Swing) return {66.5f+float(P.Y+3.35)/16,float(P.Z-3.48)};
+    if (Rig==ERig::Wind) return {40.5f,float(FMath::Max(0.,7.7-P.Z)*.16)};
+    if (Rig==ERig::Dust) return {75.5f,float(P.Z*1.34)};
     return {30.5f,0};
 }
 
-UStaticMesh* MakeWorksite(UMaterialInterface* Material)
+template<class FBeam>
+void Carpenter(FBeam Beam)
 {
-    FMeshDescription Mesh;
-    FStaticMeshAttributes Attr(Mesh);
-    Attr.Register();
-    const auto Slot=Mesh.CreatePolygonGroup();
-    // AddMaterial also sets the UV density required by texture streaming in cooked games.
-    auto* Result=NewObject<UStaticMesh>(GetTransientPackage(),NAME_None,RF_Transient);
-    Attr.GetPolygonGroupMaterialSlotNames()[Slot]=Result->AddMaterial(Material);
-    auto Positions=Attr.GetVertexPositions();
-    auto Colors=Attr.GetVertexInstanceColors();
-    auto Normals=Attr.GetVertexInstanceNormals();
-    auto Tangents=Attr.GetVertexInstanceTangents();
-    auto Signs=Attr.GetVertexInstanceBinormalSigns();
-    auto UVs=Attr.GetVertexInstanceUVs();
-    UVs.SetNumChannels(1);
-
-    auto Beam=[&](FVector A,FVector B,double Radius,uint32 Color,ERig Rig=ERig::Fixed,int Sides=4,double Tip=0.) {
-        const FVector Direction=(B-A).GetSafeNormal();
-        const FVector U=(Direction^(FMath::Abs(Direction.Z)>.99 ? FVector::ForwardVector : FVector::UpVector)).GetSafeNormal();
-        const FVector V=Direction^U;
-        const FVector4f Pigment(FLinearColor(FColor(Color>>16,Color>>8,Color)));
-        auto Face=[&](FVector P,FVector Q,FVector R,const FVector* S=nullptr) {
-            const FVector3f Normal(((Q-P)^(R-P)).GetSafeNormal()),Tangent((Q-P).GetSafeNormal());
-            const FVector Points[]={P,Q,R,S ? *S : R};
-            FVertexInstanceID Corners[4];
-            const int32 Count=S ? 4 : 3;
-            for (int32 I=0; I<Count; ++I)
-            {
-                auto Vertex=Mesh.CreateVertex();
-                Positions[Vertex]=FVector3f(Points[I]*100.);
-                auto ID=Mesh.CreateVertexInstance(Vertex);
-                Corners[Count-1-I]=ID; // Clockwise in Unreal.
-                Normals[ID]=Normal;
-                Tangents[ID]=Tangent;
-                Signs[ID]=1;
-                Colors[ID]=Pigment;
-                UVs.Set(ID,0,WorksiteUV(Points[I],Rig));
-            }
-            Mesh.CreatePolygon(Slot,MakeArrayView(Corners,Count));
-        };
-        auto Rim=[&](int32 I) {
-            if (Sides==4) return (I<2 ? U : -U)+(I==1 || I==2 ? V : -V);
-            const double Angle=UE_TWO_PI*I/Sides;
-            return U*FMath::Cos(Angle)+V*FMath::Sin(Angle);
-        };
-        for (int32 I=0; I<Sides; ++I)
-        {
-            const FVector D=Rim(I),E=Rim((I+1)%Sides);
-            const FVector P=A+D*Radius,Q=A+E*Radius,R=B+E*(Tip ? Tip : Radius),S=B+D*(Tip ? Tip : Radius);
-            Face(P,Q,R,&S);
-            Face(A,Q,P);
-            Face(B,S,R);
-        }
-    };
-
     constexpr uint32 Bark=0x693827,Oak=0xb66631,Pine=0xe09a50,Rope=0xf6bd63,Iron=0x384454;
     // Leave the doorway open. On the left, a braced deck with a short ladder.
     for (double Y:{-5.05,-2.21})
@@ -148,36 +99,337 @@ UStaticMesh* MakeWorksite(UMaterialInterface* Material)
     for (double X:{-5.42,-5.13,-4.84})
         Beam({X,2.56,1.59},{X,4.62,1.59},.135,Oak,Lift);
 
+    // A little dust below the hoist. Vary the height and lift amplitude per
+    // mote, keeping these in the same draw as the timber scaffold.
+    for (int32 I=0; I<9; ++I)
+    {
+        const double X=-5.45+.37*FMath::Sin(5.*I), Y=2.5+.28*I, Z=.18+.032*(I%4);
+        Beam({X,Y,Z},{X+.04,Y,Z+.09},.055+.013*(I%3),0xfad9a1,ERig::Dust,5,.024);
+    }
+}
+
+template<class FBeam>
+void MakePropShape(int32 Kind,FBeam Beam)
+{
+    using namespace SteppeProps;
+    using SteppeCity::EResource;
+    constexpr uint32 Oak=0xa35928,Pine=0xe5a051,Brass=0xffc14c,Iron=0x344359;
+    constexpr uint32 Dark=0x612d23,Azure=0x177ea5,Silk=0xf9e1b1,Red=0xc63c2e;
+    if (Kind==Scaffold) return Carpenter(Beam);
+    if (Kind==int32(EResource::Food))
+    {
+        // Wicker pannier filled with round sacks, tied mouths and provision rolls.
+        Beam({0,0,0},{0,0,.39},.275,Oak,ERig::Fixed,10,.36);
+        for (int32 I=0; I<4; ++I)
+            Beam({0,0,.05+.1*I},{0,0,.094+.1*I},.30+.021*I,Pine,ERig::Fixed,10);
+        for (double Side:{-1.,1.})
+        {
+            const double Y=.14*Side;
+            Beam({0,Y,.36},{0,Y,.55},.173,Silk,ERig::Fixed,8,.066);
+            Beam({0,Y,.53},{.024,Y,.63},.05,0xffc55a,ERig::Fixed,7,.085);
+            Beam({0,Y,.53},{0,Y,.56},.073,Red,ERig::Fixed,8);
+        }
+    }
+    else if (Kind==int32(EResource::Wood))
+    {
+        for (int32 I=0; I<3; ++I)
+        {
+            const double X=.152*(I-1), Z=I==1 ? .395 : .15;
+            Beam({X,-.49,Z},{X,.49,Z},.152,I==1 ? Oak : Dark,ERig::Fixed,8);
+            for (double S:{-1.,1.})
+            {
+                Beam({X,.49*S,Z},{X,.504*S,Z},.131,Pine,ERig::Fixed,8);
+                Beam({X,.26*S,Z},{X,.315*S,Z},.166,0xf2b467,ERig::Fixed,8);
+            }
+        }
+    }
+    else if (Kind==int32(EResource::Stone) || Kind==int32(EResource::Iron))
+    {
+        const bool Metal=Kind==int32(EResource::Iron);
+        Beam({0,-.39,.058},{0,.39,.058},.058,Oak);
+        for (double S:{-1.,1.})
+        {
+            Beam({.16*S,-.41,.058},{.16*S,.41,.058},.064,Oak);
+            Beam({.14*S,-.32,.24},{.14*S,.32,.24},.13,Metal ? Iron : 0x8797a4);
+            Beam({.28*S,-.35,.16},{.28*S,.35,.16},.045,Pine);
+            Beam({0,.22*S,.28},{0,.264*S,.28},.275,Metal ? 0x435c72 : 0xbaa078);
+        }
+        Beam({0,-.34,.48},{0,.34,.48},.117,Metal ? 0x40516e : 0xa7b1bc);
+        Beam({0,-.28,.58},{0,.28,.58},.085,Metal ? 0x73859a : 0xbbc6cf);
+    }
+    else if (Kind==int32(EResource::Gold))
+    {
+        Beam({0,-.36,.26},{0,.36,.26},.26,Red);
+        Beam({0,-.37,.434},{0,.37,.434},.26,0xdd7d32,ERig::Fixed,10);
+        for (double S:{-1.,1.})
+        {
+            Beam({0,.224*S,.26},{0,.275*S,.26},.273,Brass);
+            Beam({0,.224*S,.434},{0,.275*S,.434},.275,Brass,ERig::Fixed,10);
+            Beam({.267*S,-.068,.33},{.267*S,.068,.33},.096,Brass);
+        }
+    }
+    else if (Kind==Cart)
+    {
+        // A high-wheeled handcart. Its origin follows the axle on the ground.
+        for (double S:{-1.,1.})
+        {
+            Beam({-.54,.323*S,.48},{1.19,.323*S,.69},.046,Oak);
+            Beam({1.01,.323*S,.67},{1.24,.323*S,.70},.055,Dark,ERig::Fixed,7);
+            Beam({-.52,.393*S,.56},{.49,.393*S,.56},.065,Pine);
+            Beam({-.465,.393*S,.54},{-.465,.393*S,.76},.06,Oak);
+            Beam({-.53,.393*S,.724},{.49,.393*S,.724},.04,Oak);
+            Beam({0,.423*S,.36},{0,.529*S,.36},.36,Dark,ERig::Fixed,12);
+            Beam({0,.529*S,.36},{0,.537*S,.36},.31,Oak,ERig::Fixed,12);
+            Beam({0,.537*S,.36},{0,.544*S,.36},.254,Dark,ERig::Fixed,12);
+            Beam({0,.544*S,.36},{0,.561*S,.36},.111,Iron,ERig::Fixed,8);
+            Beam({0,.561*S,.36},{0,.58*S,.36},.064,Brass,ERig::Fixed,8);
+        }
+        for (int32 I=-2; I<=2; ++I)
+            Beam({-.49,.157*I,.414},{.49,.157*I,.414},.078,Oak);
+    }
+    else if (Kind==Foundation || Kind==Frame)
+    {
+        for (double Side:{-1.,1.})
+        {
+            Beam({-4,4*Side,.24},{4,4*Side,.24},.25,0xe6c194);
+            Beam({4*Side,-4,.24},{4*Side,4,.24},.25,0xba8c69);
+            if (Kind==Foundation) continue;
+            Beam({-4,4*Side,4.6},{4,4*Side,4.6},.168,Oak);
+            Beam({4*Side,-4,4.8},{4*Side,4,4.8},.168,Pine);
+            Beam({4,-4*Side,4.79},{0,0,7.12},.151,Pine);
+            Beam({-4,-4*Side,4.79},{0,0,7.12},.151,Pine);
+            for (int32 I=-1; I<=1; ++I)
+            {
+                Beam({4.*I,4*Side,.42},{4.*I,4*Side,4.61},.15,Oak);
+                Beam({4.*I,4*Side,.43},{4.*I,4*Side,.89},.18,Dark);
+            }
+        }
+    }
+    else if (Kind==Glints)
+    {
+        for (int32 I=0; I<11; ++I)
+        {
+            const double A=I*UE_TWO_PI/11;
+            const FVector P(4.26*FMath::Cos(A),4.26*FMath::Sin(A),1.4+(I%3)*1.56);
+            Beam(P,P+FVector(0,0,.26),.123,Brass,ERig::Fixed,4,.01);
+            Beam(P,P-FVector(0,0,.26),.123,Silk,ERig::Fixed,4,.01);
+        }
+    }
+    else if (Kind==Deck)
+    {
+        // Gilt spandrels and timber cap bridge the existing diagonal wall.
+        for (double S:{-1.,1.})
+        {
+            Beam({1.37,1.58*S,-2.47},{1.37,1.58*S,-.05},.182,Oak);
+            Beam({-1.37,1.58*S,-2.47},{-1.37,1.58*S,-.05},.182,Oak);
+            Beam({S*1.41,-1.7,-1.67},{S*1.41,1.7,-.42},.091,Pine);
+            Beam({S*1.41,-1.7,-.42},{S*1.41,1.7,-1.67},.091,Oak);
+            Beam({S*1.83,-2.06,-.16},{S*1.83,2.06,-.16},.105,Azure);
+            Beam({S*1.83,-2.06,-.045},{S*1.83,2.06,-.045},.046,Brass);
+        }
+        for (int32 I=-7; I<=7; ++I)
+            Beam({-1.91,.264*I,-.13},{1.91,.264*I,-.13},.132,I%2 ? Oak : Pine);
+    }
+    else if (Kind==Post)
+    {
+        // Signal court on the shared save footprint. A jade victory standard
+        // rises behind a drum and a pair of boxes for the perimeter garrison.
+        Beam({0,0,0},{0,0,.43},3.29,0x846048,ERig::Fixed,12);
+        Beam({0,0,.43},{0,0,.57},3.23,0xf3cb98,ERig::Fixed,12);
+        Beam({.86,0,.52},{.86,0,8.53},.155,Dark,ERig::Fixed,8);
+        Beam({.86,0,.5},{.86,0,1.48},.61,Oak,ERig::Fixed,8,.32);
+        Beam({.86,0,8.14},{.86,0,9.26},.445,Brass,ERig::Fixed,8,.02);
+        Beam({.86,-1.86,7.72},{.86,1.86,7.72},.093,Brass);
+        for (double S:{-1.,1.})
+        {
+            for (int32 I=0; I<9; ++I)
+            {
+                const double Y=S*(.31+.146*I);
+                Beam({.835,Y,7.7},{.835,Y,3.68+.121*I},.082,I==0 || I==8 ? Brass : Azure,ERig::Wind);
+            }
+            Beam({.75,S*.38,6.2},{.75,S*1.39,5.63},.101,Silk,ERig::Wind);
+            Beam({.75,S*.38,5.66},{.75,S*1.39,5.09},.101,Brass,ERig::Wind);
+            Beam({-.46,1.52*S,.92},{1.17,1.52*S,.92},.414,Red);
+            for (double X:{-.19,.92})
+                Beam({X-.077,1.52*S,.92},{X+.077,1.52*S,.92},.446,Brass);
+            Beam({-1.42,.64*S,.53},{-1.42,.64*S,1.65},.13,Dark);
+        }
+        Beam({-2.04,0,1.87},{-.86,0,1.87},.895,Red,ERig::Fixed,16);
+        Beam({-2.15,0,1.87},{-2.02,0,1.87},.956,Brass,ERig::Fixed,16);
+        Beam({-2.17,0,1.87},{-2.15,0,1.87},.817,Silk,ERig::Fixed,16);
+        Beam({-2.19,0,1.87},{-2.16,0,1.87},.255,Red,ERig::Fixed,12);
+    }
+}
+}
+
+UStaticMesh* SteppeProps::Make(UMaterialInterface* Material,int32 Kind)
+{
+    FMeshDescription Mesh;
+    FStaticMeshAttributes Attr(Mesh);
+    Attr.Register();
+    const auto Slot=Mesh.CreatePolygonGroup();
+    // AddMaterial also sets the UV density required by texture streaming in cooked games.
+    auto* Result=NewObject<UStaticMesh>(GetTransientPackage(),NAME_None,RF_Transient);
+    Attr.GetPolygonGroupMaterialSlotNames()[Slot]=Result->AddMaterial(Material);
+    auto Positions=Attr.GetVertexPositions();
+    auto Colors=Attr.GetVertexInstanceColors();
+    auto Normals=Attr.GetVertexInstanceNormals();
+    auto Tangents=Attr.GetVertexInstanceTangents();
+    auto Signs=Attr.GetVertexInstanceBinormalSigns();
+    auto UVs=Attr.GetVertexInstanceUVs();
+    UVs.SetNumChannels(1);
+
+    auto Beam=[&](FVector A,FVector B,double Radius,uint32 Color,ERig Rig=ERig::Fixed,int Sides=4,double Tip=0.) {
+        const FVector Direction=(B-A).GetSafeNormal();
+        const FVector U=(Direction^(FMath::Abs(Direction.Z)>.99 ? FVector::ForwardVector : FVector::UpVector)).GetSafeNormal();
+        const FVector V=Direction^U;
+        const FVector4f Pigment(FLinearColor(FColor(Color>>16,Color>>8,Color)));
+        auto Face=[&](FVector P,FVector Q,FVector R,const FVector* S=nullptr) {
+            const FVector3f Normal(((Q-P)^(R-P)).GetSafeNormal()),Tangent((Q-P).GetSafeNormal());
+            const FVector Points[]={P,Q,R,S ? *S : R};
+            FVertexInstanceID Corners[4];
+            const int32 Count=S ? 4 : 3;
+            for (int32 I=0; I<Count; ++I)
+            {
+                auto Vertex=Mesh.CreateVertex();
+                Positions[Vertex]=FVector3f(Points[I]*100.);
+                auto ID=Mesh.CreateVertexInstance(Vertex);
+                Corners[Count-1-I]=ID; // Clockwise in Unreal.
+                Normals[ID]=Normal;
+                Tangents[ID]=Tangent;
+                Signs[ID]=1;
+                Colors[ID]=Pigment;
+                UVs.Set(ID,0,WorksiteUV(Points[I],Rig));
+            }
+            Mesh.CreatePolygon(Slot,MakeArrayView(Corners,Count));
+        };
+        auto Rim=[&](int32 I) {
+            if (Sides==4) return (I<2 ? U : -U)+(I==1 || I==2 ? V : -V);
+            const double Angle=UE_TWO_PI*I/Sides;
+            return U*FMath::Cos(Angle)+V*FMath::Sin(Angle);
+        };
+        for (int32 I=0; I<Sides; ++I)
+        {
+            const FVector D=Rim(I),E=Rim((I+1)%Sides);
+            const FVector P=A+D*Radius,Q=A+E*Radius,R=B+E*(Tip ? Tip : Radius),S=B+D*(Tip ? Tip : Radius);
+            Face(P,Q,R,&S);
+            Face(A,Q,P);
+            Face(B,S,R);
+        }
+    };
+
+    MakePropShape(Kind,Beam);
     UStaticMesh::FBuildMeshDescriptionsParams Params;
     Params.bFastBuild=true;
     Params.bCommitMeshDescription=false;
     Params.PerLODOverrides.AddDefaulted_GetRef().bUseFullPrecisionUVs=true;
     return Result->BuildFromMeshDescriptions({&Mesh},Params) ? Result : nullptr;
 }
+
+UStaticMeshComponent* SteppeProps::Attach(AStaticMeshActor* Owner,UStaticMeshComponent* Parent,
+    FName Tag,UStaticMesh* Mesh,UMaterialInterface* Material)
+{
+    auto* Part=NewObject<UStaticMeshComponent>(Owner,NAME_None,RF_Transient);
+    Part->ComponentTags.Add(Tag);
+    Part->SetupAttachment(Parent);
+    Part->SetMobility(EComponentMobility::Movable);
+    Part->SetCanEverAffectNavigation(false);
+    Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    Part->SetCastShadow(false);
+    Part->SetStaticMesh(Mesh);
+    if (Material) Part->SetMaterial(0,Material);
+    Part->RegisterComponent();
+    return Part;
 }
 
-void ASteppeController::UpdateWorksite(AStaticMeshActor* Building,UMaterialInstanceDynamic* Palette,bool Active)
+UStaticMesh* ASteppeController::WorkProp(int32 Kind)
 {
-    static const FName Tag(TEXT("Worksite"));
-    auto* Site=Building->FindComponentByTag<UStaticMeshComponent>(Tag);
-    if (!Active)
+    auto& Prop=WorkProps.FindOrAdd(Kind);
+    if (!Prop)
     {
-        if (Site) Site->DestroyComponent();
-        return;
+        const int32 Scale=SteppeCity::Catalog[int32(SteppeCity::EBuilding::Headquarters)].ScalePercent;
+        Prop=SteppeProps::Make(BuildingMaterials.FindChecked(Scale)->Parent,Kind);
     }
-    if (Site) return;
-    if (!WorksiteMesh) WorksiteMesh=MakeWorksite(Palette->Parent);
-    if (!WorksiteMesh) return;
-    // The building owns the site, so moving, hiding or removing a plot also
-    // moves, hides or removes all its temporary equipment.
-    Site=NewObject<UStaticMeshComponent>(Building,NAME_None,RF_Transient);
-    Site->ComponentTags.Add(Tag);
-    Site->SetupAttachment(Building->GetStaticMeshComponent());
-    Site->SetMobility(EComponentMobility::Movable);
-    Site->SetCanEverAffectNavigation(false);
-    Site->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-    Site->SetCastShadow(false);
-    Site->SetStaticMesh(WorksiteMesh);
-    Site->SetMaterial(0,Palette);
-    Site->RegisterComponent();
+    return Prop.Get();
+}
+
+namespace
+{
+const FName SupplyTag(TEXT("WorkSupplies")), WorkTag(TEXT("Worksite")), FootingTag(TEXT("Footing"));
+
+template<class FVisit>
+void VisitWorks(AStaticMeshActor* Building,FVisit Visit)
+{
+    Visit(Building->GetStaticMeshComponent());
+    for (int32 I=0; I<SteppeCity::TowerCount; ++I)
+        if (auto* Tower=SteppeCity::TowerMesh(Building,I)) Visit(Tower);
+}
+}
+
+void ASteppeController::UpdateWorksite(int32 Plot,UMaterialInstanceDynamic* Palette)
+{
+    using namespace SteppeCity;
+    auto* Building=Buildings[Plot].Get();
+    const bool Active=RemainingAt(Plot)>0;
+    const bool HadSite=Building->FindComponentByTag<UStaticMeshComponent>(WorkTag)!=nullptr;
+    if (!Active && !HadSite) return;
+    // Temporary props are children of the same actor as the production mesh.
+    // No world lookup or retained actor can duplicate a saved site.
+    TInlineComponentArray<UStaticMeshComponent*> Parts(Building);
+    for (auto* Part:Parts)
+        if (Part->ComponentHasTag(WorkTag) || Part->ComponentHasTag(SupplyTag) ||
+            Part->ComponentHasTag(FootingTag)) Part->DestroyComponent();
+
+    VisitWorks(Building,[&](UStaticMeshComponent* Base) {
+        Base->SetVisibility(true);
+        if (Active) SteppeProps::Attach(Building,Base,WorkTag,WorkProp(SteppeProps::Scaffold),Palette);
+        else if (HadSite && bCity && !Building->IsHidden())
+        {
+            auto* Flash=SteppeProps::Attach(Building,Base,TEXT("WorkFinish"),WorkProp(SteppeProps::Glints),Palette);
+            Workers.Flashes.Add(Flash,0.);
+        }
+    });
+    if (!Active) return;
+    const FCost Price=Progress.FindChecked(Plot).DeliveryCost(Layout[Plot]);
+    int32 N=0;
+    for (int32 R=0; R<ResourceCount; ++R) if (Price[R]>0) ++N;
+    int32 Stack=0;
+    for (int32 R=0; R<ResourceCount; ++R)
+    {
+        if (!Price[R]) continue;
+        auto* Crate=SteppeProps::Attach(Building,Building->GetStaticMeshComponent(),SupplyTag,WorkProp(R),Palette);
+        const double Offset=Stack++-.5*(N-1);
+        const double Scale=N>3 ? 1.24 : 1.61;
+        Crate->SetRelativeLocation(FVector(-527.+(Stack%2)*34.,Offset*136.,8));
+        Crate->SetRelativeScale3D(FVector(Scale));
+        Crate->SetRelativeRotation(FRotator(0,Stack%2 ? 67. : 89.,0));
+    }
+    const double Fraction=1.-double(RemainingAt(Plot))/FMath::Max<int64>(1,DurationAt(Plot));
+    UpdateWorkStage(Plot,FMath::Clamp(int32(Fraction*4),0,3));
+}
+
+void ASteppeController::UpdateWorkStage(int32 Plot,int32 Stage)
+{
+    using namespace SteppeCity;
+    auto* Building=Buildings[Plot].Get();
+    const bool Initial=LevelAt(Plot)==0;
+    VisitWorks(Building,[&](UStaticMeshComponent* Base) {
+        // Retain the actual actor and final mesh (including bounds for picking).
+        // Only initial builds use the foundation and framing in its place.
+        const bool Foundation=Initial && Stage<2;
+        Base->SetVisibility(!Foundation);
+        UStaticMeshComponent* Footing=nullptr;
+        for (USceneComponent* Part:Base->GetAttachChildren())
+            if (Part->ComponentHasTag(FootingTag)) Footing=CastChecked<UStaticMeshComponent>(Part);
+        if (Foundation)
+        {
+            auto* Mesh=WorkProp(Stage==0 ? SteppeProps::Foundation : SteppeProps::Frame);
+            if (Footing) Footing->SetStaticMesh(Mesh);
+            else SteppeProps::Attach(Building,Base,FootingTag,Mesh,Base->GetMaterial(0));
+        }
+        else if (Footing) Footing->DestroyComponent();
+    });
+    auto* Work=Cast<UMaterialInstanceDynamic>(Building->GetStaticMeshComponent()->GetMaterial(0));
+    if (Work) Work->SetVectorParameterValue(TEXT("PreviewTint"),
+        FLinearColor(0,ModelScale(Layout[Plot]),Initial && Stage<3 ? 0.f : 1.f));
 }

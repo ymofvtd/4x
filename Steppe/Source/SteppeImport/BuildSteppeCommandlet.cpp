@@ -459,6 +459,29 @@ UMaterial* CityFloor(UTexture2D* Court,UTexture2D* Shades)
     return Mat;
 }
 
+// Keep the new resident independent from reimporting the original worker set.
+int32 RebuildResident()
+{
+    auto* Cloth=LoadObject<UMaterial>(nullptr,TEXT("/Game/City/M_Worker.M_Worker"));
+    if (!Cloth) return 1;
+    for (int32 I=0; I<4; ++I)
+    {
+        const FString Name=FString::Printf(TEXT("Resident%d"),I);
+        TUniquePtr<FArchive> File(IFileManager::Get().CreateFileReader(
+            *Exchange(FString(TEXT("City/"))+Name+TEXT(".bin"))));
+        if (!File)
+        {
+            UE_LOG(LogTemp,Error,TEXT("Missing %s.bin. Run Tools/Characters/resident.py"),*Name);
+            return 1;
+        }
+        auto* Mesh=NewMesh(FString(TEXT("City/SM_"))+Name,Cloth);
+        WorksiteLODs(*File,Mesh);
+        if (File->IsError() || !File->AtEnd()) return 1;
+        FinishMesh(Mesh);
+    }
+    return 0;
+}
+
 int32 RebuildWorkers()
 {
     auto* Shade=LoadObject<UMaterial>(nullptr,TEXT("/Game/City/M_MapShade.M_MapShade"));
@@ -694,6 +717,7 @@ int32 UBuildSteppeCommandlet::Main(const FString& Params)
     if (FParse::Param(*Params,TEXT("UpgradeHUDOnly"))) return RebuildUpgradeHUD();
     if (FParse::Param(*Params,TEXT("CityHUDOnly"))) return RebuildCityHUD();
     if (FParse::Param(*Params,TEXT("WorkersOnly"))) return RebuildWorkers();
+    if (FParse::Param(*Params,TEXT("ResidentOnly"))) return RebuildResident();
     if (FParse::Param(*Params,TEXT("CityFloorOnly")))
         return CityFloor(LoadObject<UTexture2D>(nullptr,TEXT("/Game/City/T_Court.T_Court")),
             LoadObject<UTexture2D>(nullptr,TEXT("/Game/City/T_Shades.T_Shades"))) ? 0 : 1;

@@ -27,7 +27,9 @@ void ASteppeHUD::DrawUpgrade()
     const int32 Design=UpgradeDesign;
     const auto& Plan=Catalog[Design];
     const int32 Level=UpgradeLevel,Target=Level+1;
-    const auto Rules=Plan.At(Target);
+    auto Rules=Plan.At(Target);
+    Rules.Seconds=Map->BuildSeconds(Design,Target);
+    Rules.Price=Map->BuildCost(Design,Target);
     const TCHAR* Reason=Map->bUpgradeOpen ? Map->UpgradeBlock(UpgradePlot) : nullptr;
     const bool Refill=NeedsResources(Reason);
     const bool Enabled=!Reason || Refill;
@@ -66,7 +68,7 @@ void ASteppeHUD::DrawUpgrade()
     PaperWindow({L,T},Width,Height,Title,EMapAction::ViewUpgrade,0,Footer);
 
     const double PortraitX=L+213;
-    const double LevelY=Footer-75;
+    const double LevelY=Footer-104;
     const double Side=FMath::Min(343.,LevelY-T-137);
     const double ArtY=(T+105+LevelY-37)*.5;
     Art.Draw(Shade,PortraitX-Side*.54,ArtY+Side*.145,Side*1.08,Side*.36,FLinearColor(1,1,1,.86f));
@@ -79,8 +81,10 @@ void ASteppeHUD::DrawUpgrade()
     Label(CurrentLevel,{Arrow-39-LevelWidth*.5,LevelY},30,TextInk,true,181);
     Art.Draw(NextLevel,Arrow-26,LevelY-15,52,32);
     Label(NextText,{Arrow+39+NextWidth*.5,LevelY},38,Green,true,61);
-    Label(FString(Local(TEXT("Max level  "),TEXT("Дээд түвшин  ")))+LexToString(Plan.MaxLevel),
+    Label(FString(Local(TEXT("Power    ·    Max level  "),TEXT("Хүч чадал    ·    Дээд түвшин  ")))+LexToString(Plan.MaxLevel),
         {PortraitX,LevelY+38},18,Bronze,true,300);
+
+    PowerPreview({PortraitX,Footer-28},352,Design,Level,17);
 
     // Keep prices exact. Late levels stack the icon above the figures so
     // all five resources fit in a single row.
@@ -227,10 +231,9 @@ void ASteppeHUD::DrawUpgrade()
         Label(Why,{C,Y},19,Warning,true,411);
     }
     const FVector2D Order(R-189,Y);
-    Art.Action(Order,290,72,Enabled,CityHover(Order,290,72));
-    Art.Draw(Chevrons,Order.X-115,Y-20,36,36,!Enabled?FLinearColor(.66f,.53f,.37f):FLinearColor(1,.81f,.39f));
-    Label(Refill ? Local(TEXT("Replenish"),TEXT("Нөөц нөхөх")) : Local(TEXT("Upgrade"),TEXT("Сайжруулах")),
-        Order+FVector2D(17,-1),25,Enabled?Ivory:0xf3e4ca,true,184);
+    ActionFaceAt(Order,290,72,!Enabled ? EActionColor::Disabled : Refill ? EActionColor::Obtain : EActionColor::Build,
+        Refill ? Local(TEXT("Replenish"),TEXT("Нөөц нөхөх")) : Local(TEXT("Upgrade"),TEXT("Сайжруулах")),
+        25,Refill ? Parcel : Chevrons,true);
     if (Enabled) Button(Order,290,72,EMapAction::Upgrade);
     if (!Map->bUpgradeOpen) Hits.Reset();
 }

@@ -189,10 +189,10 @@ void FCityWorkers::Dispatch(const ASteppeController& City)
     Dirty=false;
 }
 
-void FCityWorkers::Tick(const ASteppeController& City,double Dt)
+void FCityWorkers::Tick(ASteppeController& City,double Dt)
 {
     using namespace SteppeCity;
-    const int32 Residents=FMath::Min(People.Num(),Population(City.HQLevel()));
+    const int32 Residents=FMath::Min3(People.Num(),Population(City.HQLevel()),WorkerBudget);
     if (Residents!=Active)
     {
         Active=Residents;
@@ -210,6 +210,10 @@ void FCityWorkers::Tick(const ASteppeController& City,double Dt)
         }
         Dirty=true;
     }
+    // Only real changes invalidate the cached supply routes. Moving a ghost
+    // does not restart deliveries, or reserve any of their resource budget.
+    if (Dirty) PlanSupplies(City);
+    TickDeliveries(City,Dt);
     // Starter builds can last just a few seconds. Approach a valid preview while
     // the player chooses a spot, but only unpack tools for a paid, live timer.
     int32 Plot=INDEX_NONE, Plan=INDEX_NONE;

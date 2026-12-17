@@ -13,7 +13,7 @@ void ASteppeHUD::CityMarker()
     double R=Screen(SteppeCity::Home+FVector2D(9.5,0)).X-P.X;
     double Top=Screen(SteppeCity::Home,14.7).Y;
     double Bottom=Screen(SteppeCity::Home-FVector2D(0,12.1)).Y;
-    Button({P.X,(Bottom+Top)*.5},2*R,Bottom-Top,EMapAction::City);
+    Button({P.X,(Bottom+Top)*.5},2*R,Bottom-Top,EMapAction::City,0,true);
     if (Map->Distance>180 || Map->Selected>=0 || Map->Shrine>=0) return;
     FVector2D Tag(P.X,Bottom+16);
     if (Tag.X<88 || Tag.X>W-88 || Tag.Y>H-19 || Tag.Y<21) return;
@@ -22,7 +22,7 @@ void ASteppeHUD::CityMarker()
     Label(Local(TEXT("My city"),TEXT("Миний хот")),Tag-FVector2D(33,0),17,White,true,74);
     Box(Tag.X+11,Tag.Y-10,1,20,White,.4f);
     Label(Local(TEXT("SPACE"),TEXT("ЗАЙ")),Tag+FVector2D(44,0),13,White,true,54);
-    Button(Tag,158,34,EMapAction::City);
+    Button(Tag,158,34,EMapAction::City,0,true);
 }
 
 void ASteppeHUD::BuildMenu()
@@ -68,8 +68,8 @@ void ASteppeHUD::BuildMenu()
             return Local(Reason,TEXT("Сайжруулж байна"));
         return Local(Reason,TEXT("Хадгалах боломжгүй"));
     };
-    auto Price=[&](const FPlan& Plan,double X,double Y,double Width) {
-        const auto Cost=Plan.Cost(1);
+    auto Price=[&](int32 Design,double X,double Y,double Width) {
+        const auto Cost=Map->BuildCost(Design,1);
         int32 Count=0;
         for (int64 Amount:Cost.Units) Count+=Amount>0;
         if (!Count) Label(Local(TEXT("Free"),TEXT("Үнэгүй")),{X,Y},16,White,false);
@@ -94,10 +94,11 @@ void ASteppeHUD::BuildMenu()
         Disc(P,R*.32,Gold);
     };
     PlotControls(Field);
+    DrawPowerBadge(Field);
 
     // Keep one row against the right edge of the lawn, clear of the open drawer.
     constexpr double Margin=16, CounterGap=5;
-    const double Cell=FMath::Min(140.,(Field-2*Margin+CounterGap)/ResourceCount-CounterGap);
+    const double Cell=FMath::Min(140.,(Field-(Field>=710?228.:0.)-2*Margin+CounterGap)/ResourceCount-CounterGap);
     const double Left=Field-Margin-ResourceCount*(Cell+CounterGap)+CounterGap;
     // Reserve the full icon in the hit box, but tuck the panel under its left edge.
     const double Icon=FMath::Min(56.,Cell*.44);
@@ -211,7 +212,10 @@ void ASteppeHUD::BuildMenu()
             DrawTexture(CityIcons,(L+59-Size*.5)*Scale,(Y-Row*.45)*Scale,Size*Scale,Size*Scale,
                 (I%8)*.125f,(I/8)*.125f,.125f,.125f,FLinearColor(1,1,1,Reason&&!Hover?.7f:1.f));
         const double Gap=Row*.20;
-        Label(Name(Plan),{L+100,Y-Gap},20,White,false,224);
+        Label(Name(Plan),{L+91,Y-Gap},19,White,false,164);
+        const double IconSide=22;
+        SteppeUI::FUpgradeArt{*this,UpgradeTrim,Scale}.Draw(SteppeUI::Tamga,L+260,Y-Gap-11,IconSide,IconSide);
+        Label(TEXT("+")+Exact(Plan.PowerAt(1)),{L+306,Y-Gap},15,Gold,true,47);
         Label(FString::Printf(TEXT("%d/%d"),Plans[N].Used,Plans[N].Limit),{W-44,Y-Gap},17,White,true,44);
         Label(Footprint(Plan),{W-44,Y+Gap},15,0xb8cbd6,true,44);
         // An unaffordable row offers one combined preview for every missing resource.
@@ -235,12 +239,11 @@ void ASteppeHUD::BuildMenu()
         else
         {
             const FVector2D Build(L+107,StatusY);
-            Box(L+22,StatusY-BarHeight*.5,170,BarHeight,Hover?0x208080:0x146764);
-            Glyph({L+41,StatusY},EHudGlyph::Hammer,BarHeight-4);
-            Label(Short ? FString(Local(TEXT("Replenish"),TEXT("Нөөц нөхөх"))) :
-                FString(Local(TEXT("Build   ·   "),TEXT("Барих   ·   ")))+DurationText(Plan.Duration(1)),
-                {L+119,StatusY},16,White,true,132);
-            Price(Plan,L+204,StatusY,128);
+            ActionFaceAt(Build,170,BarHeight,Short ? SteppeCity::EActionColor::Obtain : SteppeCity::EActionColor::Build,
+                Short ? FString(Local(TEXT("Replenish"),TEXT("Нөөц нөхөх"))) :
+                FString(Local(TEXT("Build   ·   "),TEXT("Барих   ·   ")))+DurationText(Map->BuildSeconds(I,1)),
+                15,Short ? SteppeUI::Parcel : SteppeUI::Chevrons);
+            Price(I,L+204,StatusY,128);
         }
     }
     if (Map->Preview>=0)

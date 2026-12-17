@@ -206,7 +206,7 @@ SteppeCity::FItemBatch ASteppeController::SuggestItems(const SteppeCity::FItemTa
         }
         else if (PlanAt(Request.Plot)!=Request.Design || LevelAt(Request.Plot)+1!=Request.Level ||
             !NeedsResources(UpgradeBlock(Request.Plot))) return Batch;
-        const auto Price=Catalog[Request.Design].Cost(Request.Level);
+        const auto Price=BuildCost(Request.Design,Request.Level);
         for (int32 R=0; R<ResourceCount; ++R)
             Batch.Needed[R]=FMath::Max<int64>(0,Price[R]-Stock(R));
     }

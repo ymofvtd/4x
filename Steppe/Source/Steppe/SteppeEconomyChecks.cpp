@@ -64,7 +64,7 @@ void ASteppeController::EconomyChecks()
     // Replay a normal city. The only time skips here are waits for income or
     // for the actual job duration. Never open packs, edit levels or grant funds.
     ResetCity();
-    if (!Require(Starter() && Stacks.IsEmpty() && PendingStacks.IsEmpty(),
+    if (!Require(Starter() && Stacks.IsEmpty() && PendingStacks.IsEmpty() && Power()==500 && PendingPower()==0,
         TEXT("new city has one HQ 1, starter balances and empty backpack"))) return;
     const int32 HQ=Layout.IndexOfByKey(HQPlan);
     int32 PaidJobs=0;
@@ -84,12 +84,15 @@ void ASteppeController::EconomyChecks()
         }
         Elapse(Wait);
         const auto Before=Wallet;
+        const int64 PreviousPower=Power(),Gain=Design.PowerAt(Level)-Design.PowerAt(Level-1);
         if (Level==1 ? !SetPlot(Plot,Plan) : !StartUpgrade(Plot)) return false;
+        if (Gain<=0 || Power()!=PreviousPower || PendingPower()!=Gain) return false;
         if (LevelAt(Plot)!=Level-1 || RemainingAt(Plot)!=Design.Duration(Level) ||
             ActivePlots().Num()!=1 || !JobAt(Plot).IsValid() || !UpgradeBlock(Plot)) return false;
         for (int32 R=0; R<ResourceCount; ++R) if (Before[R]-Stock(R)!=Cost[R]) return false;
         Elapse(Design.Duration(Level));
         if (LevelAt(Plot)!=Level || RemainingAt(Plot) || JobAt(Plot).IsValid()) return false;
+        if (Power()!=PreviousPower+Gain || PendingPower()) return false;
         ++PaidJobs;
         Visited.Add(Plan*100+Level);
         return true;
@@ -176,6 +179,22 @@ void ASteppeController::EconomyChecks()
         for (int32 Id:Plots)
             Maxed&=LevelAt(Id)==21 && UpgradeBlock(Id) && !StartUpgrade(Id);
     Require(Maxed && Wallet==FinalWallet,TEXT("588 unique rows, 902 paid jobs, all 43 plots at 21 reject level 22 without payment"));
+    const int32 Mine=int32(EBuilding::GoldMine);
+    const auto* Mines=PowerRows().FindByPredicate([=](const FPowerRow& Row){ return Row.Plan==Mine; });
+    const auto* Towers=PowerRows().FindByPredicate([=](const FPowerRow& Row){ return Row.Plan==Watchtower; });
+    Require(Power()==26'550'000 && PowerRows().Num()==SettlementCount && Mines && Mines->Instances==4 &&
+        Mines->Total==2'000'000 && !Mines->Gain && Towers && Towers->Instances==1 && Towers->Total==1'000'000,
+        TEXT("all 902 net gains after completion only, four gold mines, one tower and 26,550,000 permanent power"));
+    auto Value=[&](FName Id) {
+        const auto* Attr=Attributes().FindByPredicate([&](const FAttribute& A){ return A.Id==Id; });
+        return Attr && Attr->Available ? Attr->Value : int64(-1);
+    };
+    Require(Value(TEXT("Hourly.Food"))==176000 && Value(TEXT("Daily.Food"))==4'224'000 &&
+        Value(TEXT("Protected.Food"))==FMath::Min<int64>(Stock(0),6'000'000) &&
+        Value(TEXT("Vulnerable.Food"))+Value(TEXT("Protected.Food"))==Stock(0) &&
+        Value(TEXT("Backpack.Food"))==20000 && Value(TEXT("Potential.Food"))==Stock(0)+20000 &&
+        Value(TEXT("Development"))==100 && Value(TEXT("Completed"))==43,
+        TEXT("city attributes match production, protection, spendable wallet, sealed value and development"));
     bool Rewards=Owned(Five)==40 && RewardedHQ==21;
     for (int32 I=0; I<ItemCount; ++I) if (Items[I].Amount==1000) Rewards&=Owned(I)==20;
     Require(Rewards,TEXT("exactly one set of five packs and two speedups per completed HQ upgrade"));
@@ -188,6 +207,39 @@ void ASteppeController::EconomyChecks()
     for (int32 R=0; R<ResourceCount; ++R) Capped&=Stock(R)==WalletMaxEach && !Remainders[R];
     Require(Capped,TEXT("elapsed interval near INT64_MAX saturates every wallet without multiplication overflow"));
     Time=EndTime;
+
+    // Simulate the previous revision mid-upgrade. Its remaining time was bought at
+    // the old 40% floor. Neither elapsed settlement nor migration reprices it.
+    CitySlot=Normal;
+    auto* PaidV4=NewObject<USteppeCitySave>();
+    PaidV4->Revision=4;
+    PaidV4->Wallet={4567,5678,6789,7890,8901};
+    PaidV4->Remainders.Init(0,ResourceCount);
+    PaidV4->Stacks.Add(FName(Items[Pack].Id),13);
+    PaidV4->LastSettled=Time;
+    PaidV4->Plots.Add(HQ,FName(Catalog[HQPlan].Key));
+    PaidV4->Progress.Add(HQ).Level=21;
+    PaidV4->Plots.Add(Field,FName(Catalog[Mine].Key));
+    auto& UpgradeV4=PaidV4->Progress.Add(Field);
+    UpgradeV4.Level=20;
+    UpgradeV4.JobId=FGuid::NewGuid();
+    UpgradeV4.SecondsLeft=3'628'800;
+    if (!Require(UGameplayStatics::SaveGameToSlot(PaidV4,Normal,0),TEXT("write paid V4 fixture"))) return;
+    LoadLayout();
+    const uint64 Epoch=PowerEpoch();
+    const int64 PaidPower=Catalog[HQPlan].PowerAt(21)+Catalog[Mine].PowerAt(20);
+    LoadLayout();
+    Require(!bSaveFailed && PowerEpoch()!=Epoch && Power()==PaidPower && Owned(Pack)==13 &&
+        Wallet==PaidV4->Wallet && JobAt(Field)==UpgradeV4.JobId && LevelAt(Field)==20 &&
+        RemainingAt(Field)==3'628'800 && PendingPower()==Catalog[Mine].PowerAt(21)-Catalog[Mine].PowerAt(20),
+        TEXT("V4 to V5 preserves two loads of power, position, inventory, wallet and paid duration"));
+    Time+=3'628'800;
+    LoadLayout();
+    LoadLayout();
+    Require(LevelAt(Field)==21 && Power()==3'500'000 && !PendingPower() &&
+        SetPlot(Other,Mine,Field) && Power()==3'500'000 && SetPlot(Other,INDEX_NONE) && Power()==3'000'000,
+        TEXT("offline finish counted once, moving preserves power, demolition removes one final contribution"));
+    CitySlot.Reset();
 
     // The 30-minute fixture overrides only the in-flight timer. The previous
     // output stays active until that boundary even across a process restart.
@@ -274,6 +326,14 @@ void ASteppeController::EconomyChecks()
     const auto BeforeWalk=Wallet;
     Require(Walk(1) && Workers.Active==4 && Crew(HQ)==1 && Crew(Other)==1 && Crew(Field)==1 && Crew(INDEX_NONE)==1,
         TEXT("HQ 1 sends one worker to each of three jobs and keeps one roaming"));
+    bool Gates=Workers.ActiveDeliveries==3 && Workers.Supplies.Num()==3;
+    for (const auto& Supply:Workers.Supplies)
+        for (int32 R=0; R<ResourceCount; ++R)
+        {
+            Gates&=Supply.Routes[R].IsEmpty()==(Supply.Cost[R]==0);
+            for (const auto& Route:Supply.Routes[R]) Gates&=Route.Source==INDEX_NONE;
+        }
+    Require(Gates,TEXT("jobs without a completed supply building dispatch only paid resources from the gates"));
     Require(Walk(480) && Crew(HQ,true)==1 && Crew(Other,true)==1 && Crew(Field,true)==1 &&
         Wallet==BeforeWalk && RemainingAt(HQ)==Catalog[HQPlan].Duration(2),
         TEXT("workers reach clear ground, use tools only at their station and leave the economy alone"));
@@ -288,8 +348,15 @@ void ASteppeController::EconomyChecks()
         TEXT("parallel jobs survive reload and a speedup only finishes its chosen building"))) return;
     Require(Walk(1) && !Crew(Field) && Crew(HQ)>=1 && Crew(Other)>=1 && Crew(HQ)+Crew(Other)==3,
         TEXT("reload restores live assignments and a speedup releases only the finished job"));
+    bool Restored=Workers.ActiveDeliveries==2 && Workers.Supplies.Num()==2;
+    for (const auto& Supply:Workers.Supplies)
+    {
+        Restored&=Supply.Plot!=Field && Progress.FindChecked(Supply.Plot).PaidCosts.Num()==ResourceCount;
+        for (const auto& Route:Supply.Routes[int32(EResource::Food)]) Restored&=Route.Source==Field;
+    }
+    Require(Restored,TEXT("reload reconstructs paid deliveries and speedup makes the pasture a usable food source"));
     Elapse(RemainingAt(HQ));
-    Require(Walk(1) && Crew(INDEX_NONE)==5 && Workers.Active==5,
+    Require(Walk(1) && Crew(INDEX_NONE)==5 && Workers.Active==5 && !Workers.ActiveDeliveries && Workers.Supplies.IsEmpty(),
         TEXT("all residents resume roaming when the last job completes"));
     const auto BeforeTower=Wallet;
     ShowPlan(Watchtower);
@@ -492,11 +559,34 @@ void ASteppeController::EconomyChecks()
 
 #if WITH_EDITOR || UE_BUILD_DEVELOPMENT
     ResetCity();
+    Require(!TestLevel(HQ,21) && !TestDeveloped() && !TestModifier(true) && Power()==500,
+        TEXT("normal profile rejects level, city and modifier test tools"));
     Require(!UnlimitedSpeedups() && !TestAction(ESteppeTest::ToggleUnlimited),
         TEXT("normal profiles cannot enable unlimited speedups"));
     Require(!TestAction(ESteppeTest::Fill) && !TestAction(ESteppeTest::Maximum) &&
         Starter() && Stacks.IsEmpty(),TEXT("normal profile refuses developer grants"));
     CitySlot=Sandbox;
+    ResetCity(true);
+    Require(TestDeveloped() && Power()==26'550'000 && CheckCityStats() && TestLevel(HQ,20) &&
+        Power()==26'550'000-Catalog[HQPlan].PowerAt(21)+Catalog[HQPlan].PowerAt(20),
+        TEXT("test city populates every slot and level changes replace contributions"));
+    ResetCity(true);
+    if (!Require(SetPlot(Field,Pasture) && TestAction(ESteppeTest::Finish,INDEX_NONE,JobAt(Field)) &&
+        TestModifier(true) && Production(0)==375 && Value(TEXT("EffectiveProduction.Food"))==375 &&
+        Value(TEXT("BuildSpeed"))==100 && Value(TEXT("BuildReduction"))==10 && BuildSeconds(HQPlan,2)==8 &&
+        BuildCost(HQPlan,2)[0]==387 && Power()==550 && CheckCityStats(),
+        TEXT("temporary effects change production, price and reciprocal speed while preserving power"))) return;
+    const int64 StartFood=Stock(0);
+    Time+=600;
+    LoadLayout();
+    Require(Stock(0)==StartFood+56 && Remainders[0]==900 && Production(0)==300 &&
+        BuildSeconds(HQPlan,2)==15 && TestModifier(true) && TestModifier(false) && Production(0)==300,
+        TEXT("offline boost expiry splits income at 300s and removing a fresh boost restores the base rate"));
+    PublishModifiers(TEXT("CheckFlat"),{{EAttribute::ResearchProduction,{TEXT("A"),TEXT("A"),20,25,0},0}});
+    PublishModifiers(TEXT("CheckPercent"),{{EAttribute::CommanderProduction,{TEXT("B"),TEXT("B"),0,25,0},0}});
+    Require(Production(0)==480 && Value(TEXT("ProductionBonus.Food"))==50 &&
+        Value(TEXT("ResearchProduction.Food"))==25 && !Value(TEXT("ProductionBonus.Wood")) && Power()==550,
+        TEXT("flat sources stack before additive percentages and stay scoped to one resource"));
     ResetCity(true);
     Require(UnlimitedSpeedups(),TEXT("fresh sandbox enables unlimited speedups by default"));
     auto AllFull=[&]() {

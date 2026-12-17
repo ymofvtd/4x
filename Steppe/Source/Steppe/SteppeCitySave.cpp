@@ -9,7 +9,8 @@
 
 namespace
 {
-constexpr int32 CityRevision=4;
+// Keep the installed slot names so existing profiles and the local sandbox remain discoverable.
+constexpr int32 CityRevision=5;
 
 int32 SavedPlan(FName Key)
 {
@@ -56,6 +57,11 @@ bool WriteSnapshot(USteppeCitySave* Data,const FString& Slot)
 void ASteppeController::ClearCity()
 {
     using namespace SteppeCity;
+    ++LoadEpoch;
+    Stats={};
+    BoostUntil=0;
+    ModifierSources.Reset();
+    Workers.Reset();
     for (auto& Actor:Buildings)
     {
         if (Actor) Actor->Destroy();
@@ -64,7 +70,6 @@ void ASteppeController::ClearCity()
     Layout.Init(INDEX_NONE,Capacity);
     Owners.Init(INDEX_NONE,Capacity);
     Progress.Reset();
-    Workers.Dirty=true;
     ShowPlan(INDEX_NONE);
     Gathered.Reset();
     Wallet.Reset();
@@ -130,14 +135,16 @@ void ASteppeController::LoadLayout(const FString& LegacySlot,const FString& V2Sl
         bSaveFailed=bReadOnlySave=true;
         UE_LOG(LogTemp,Warning,TEXT("City save %s incompatible or incomplete. Writes disabled."),*Slot);
     };
+    const bool V4=Data && Version==CityRevision && Data->Revision==4;
     if (!Data || Data->Sandbox!=(Test && !Seed) || (Version>=3 &&
-        (Data->Revision!=Version || Data->Plots.Num()!=Data->Progress.Num()))) { Protect(); return; }
+        ((!V4 && Data->Revision!=Version) || Data->Plots.Num()!=Data->Progress.Num()))) { Protect(); return; }
 
     if (Version==CityRevision)
     {
         const int64 Latest=FDateTime::MaxValue().ToUnixTimestamp();
         if (Data->Wallet.Num()!=ResourceCount || Data->Remainders.Num()!=ResourceCount ||
             Data->LastSettled<0 || Data->LastSettled>Latest || Data->ClockOffset<0 || Data->ClockOffset>Latest ||
+            Data->BoostUntil<0 || Data->BoostUntil>Latest || (!Data->Sandbox && Data->BoostUntil!=0) ||
             (!Data->Sandbox && Data->ClockOffset!=0) || Data->Serial<0 || Data->Serial>MAX_int64/2 ||
             Data->RewardedHQ<1 || Data->RewardedHQ>Catalog[int32(EBuilding::Headquarters)].MaxLevel ||
             !ValidStacks(Data->Stacks,StackMax) || !ValidStacks(Data->PendingStacks,MAX_int64))
@@ -160,6 +167,8 @@ void ASteppeController::LoadLayout(const FString& LegacySlot,const FString& V2Sl
         LastSaved=LastSettled=Data->LastSettled;
 #if WITH_EDITOR || UE_BUILD_DEVELOPMENT
         ClockOffset=Data->ClockOffset;
+        BoostUntil=Data->BoostUntil;
+        RestoreTestBoost();
         bUnlimitedSpeedups=!Data->Sandbox || !Data->FiniteTestSpeedups;
 #endif
     }
@@ -186,20 +195,22 @@ void ASteppeController::LoadLayout(const FString& LegacySlot,const FString& V2Sl
     struct FRestore { int32 Plot, Plan; FVector2D Centre; FSteppeBuild State; };
     TArray<FRestore> Pending;
     TSet<FGuid> Jobs;
-    bool HasHQ=false;
+    bool HasHQ=false,HasTower=false;
     Data->Plots.KeySort([](int32 A,int32 B){return A<B;});
     for (const auto& Pair:Data->Plots)
     {
         const int32 Id=Pair.Key, Plan=SavedPlan(Pair.Value);
         const int32 MaxPlots=Version==1 ? 16*12 : Version==2 ? 48*36 : Capacity;
         const bool IsHQ=Plan==int32(EBuilding::Headquarters);
-        if (Id<0 || Id>=MaxPlots || !IsSettlement(Plan) || (IsHQ && HasHQ))
+        const bool IsTower=Plan==int32(EBuilding::Watchtower);
+        if (Id<0 || Id>=MaxPlots || !IsSettlement(Plan) || (IsHQ && HasHQ) || (IsTower && HasTower))
         {
             if (Version>=3) { Protect(); return; }
             UE_LOG(LogTemp,Display,TEXT("Leaving invalid or non-city plot %d (%s) in %s"),Id,*Pair.Value.ToString(),*Slot);
             continue;
         }
         HasHQ|=IsHQ;
+        HasTower|=IsTower;
         FSteppeBuild State;
         State.Level=1;
         FVector2D CentrePoint;
@@ -219,10 +230,18 @@ void ASteppeController::LoadLayout(const FString& LegacySlot,const FString& V2Sl
                 State.JobId=State.SecondsLeft ? FGuid::NewGuid() : FGuid();
                 if (IsHQ) RewardedHQ=FMath::Max(1,State.Level);
             }
-            if (State.Remaining!=0 || State.SecondsLeft<0 ||
+            if (State.Remaining!=0 || State.SecondsLeft<0 || State.Duration<0 ||
                 (State.Level==0 && !State.SecondsLeft) || (State.Level==Catalog[Plan].MaxLevel && State.SecondsLeft) ||
                 State.JobId.IsValid()!=(State.SecondsLeft>0) || Jobs.Contains(State.JobId)) { Protect(); return; }
+            static_assert(WalletMaxEach<=MAX_int64/ResourceCount);
+            if (!State.PaidCosts.IsEmpty() && (!State.SecondsLeft || State.PaidCosts.Num()!=ResourceCount ||
+                State.PaidCosts.ContainsByPredicate([](int64 Amount){ return Amount<0 || Amount>WalletMaxEach; })))
+                { Protect(); return; }
             if (State.JobId.IsValid()) Jobs.Add(State.JobId);
+            // Older saves did not store the original progress-bar denominator.
+            // Never recalculate or recharge the remaining work itself.
+            if (State.SecondsLeft && !State.Duration)
+                State.Duration=FMath::Max(State.SecondsLeft,Catalog[Plan].Duration(State.Level+1));
             CentrePoint=PlotCentre(Id,Plan);
         }
         Pending.Add({Id,Plan,CentrePoint,State});
@@ -264,7 +283,7 @@ void ASteppeController::LoadLayout(const FString& LegacySlot,const FString& V2Sl
 
     UE_LOG(LogTemp,Display,TEXT("City layout loaded %d of %d buildings from %s"),Pending.Num(),Data->Plots.Num(),*Slot);
     if (Version==CityRevision) Settle();
-    if (Version!=CityRevision || Seed) SaveLayout();
+    if (Version!=CityRevision || Seed || V4) SaveLayout();
 }
 
 void ASteppeController::SaveLayout()
@@ -290,6 +309,7 @@ void ASteppeController::SaveLayout()
         Data->Sandbox=bTestProfile;
         Data->FiniteTestSpeedups=bTestProfile && !bUnlimitedSpeedups;
         Data->ClockOffset=ClockOffset;
+        Data->BoostUntil=BoostUntil;
 #endif
         bSaveFailed=!WriteSnapshot(Data,CitySlot);
     }
