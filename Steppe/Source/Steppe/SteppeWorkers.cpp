@@ -1,5 +1,6 @@
 #include "SteppeWorkers.h"
 #include "SteppeGame.h"
+#include "SteppeWatchtower.h"
 #include "Engine/StaticMeshActor.h"
 #include "Materials/MaterialInstanceDynamic.h"
 
@@ -139,16 +140,17 @@ void FCityWorkers::Dispatch(const ASteppeController& City)
         {
             if (Reserved.Num()>=Active-FMath::Max(1,Active/5)) break;
             const int32 Plan=Plot==PreviewPlot ? PreviewPlan : City.PlanAt(Plot);
-            const FVector2D CentrePoint=PlotCentre(Plot,Plan);
+            FVector2D CentrePoint=Plot==TowerPlot ? TowerCentre(0) : PlotCentre(Plot,Plan);
             const int32 Side=Catalog[Plan].Size;
             const int32 Corner=Plot-(Side/2)*(Columns+1);
             int32 Best=INDEX_NONE, Station=INDEX_NONE;
             double BestCost=DBL_MAX;
+            FVector2D Facing;
             const int32 First=People.IndexOfByPredicate([&](const auto& P){ return P.Site==Plot; });
             auto Consider=[&](int32 Id) {
                 if (!InCity(Id) || City.PlotAt(Id)>=0 || Reserved.Contains(Id)) return;
                 const FVector2D Delta=TileCentre(Id)-CentrePoint;
-                if (FMath::Abs(Delta.X)>(Side+1)*TileSize*.5+.01) return; // Row wrap.
+                if (Plot!=TowerPlot && FMath::Abs(Delta.X)>(Side+1)*TileSize*.5+.01) return; // Row wrap.
                 // Leave the front centre clear for the timer. Favour the two
                 // near corners, so the swing is legible beside the scaffolding.
                 double Cost=FMath::Max(0.,Delta.Y)*.74;
@@ -165,10 +167,25 @@ void FCityWorkers::Dispatch(const ASteppeController& City)
                     double Score=Cost+Paths[I].Steps[Id]+.21*FVector2D::Distance(Person.Position,TileCentre(Id));
                     if (First>=0 && (I%2)==(First%2)) Score+=Rush ? .6 : 1.8; // Mix tools where possible.
                     if (PreviousSites[I]==Plot && Person.Station==Id) Score-=6;
-                    if (Score<BestCost) { BestCost=Score; Best=I; Station=Id; }
+                    if (Score<BestCost)
+                    {
+                        BestCost=Score; Best=I; Station=Id;
+                        Facing=-Delta.GetSafeNormal();
+                    }
                 }
             };
-            for (int32 K=0; K<Side; ++K)
+            if (Plot==TowerPlot)
+            {
+                for (int32 I=0; I<TowerCount; ++I)
+                {
+                    CentrePoint=TowerCentre(I);
+                    const int32 X=I&1 ? Columns-1 : 0, Y=I&2 ? Rows-1 : 0;
+                    Consider(Y*Columns+X);
+                    Consider(Y*Columns+(X ? X-1 : 1));
+                    Consider((Y ? Y-1 : 1)*Columns+X);
+                }
+            }
+            else for (int32 K=0; K<Side; ++K)
             {
                 Consider(Corner+K-Columns);
                 Consider(Corner+K+Columns*Side);
@@ -180,7 +197,7 @@ void FCityWorkers::Dispatch(const ASteppeController& City)
             Reserved.Add(Station);
             Person.Site=Plot;
             Person.Station=Station;
-            Person.Facing=(CentrePoint-TileCentre(Station)).GetSafeNormal();
+            Person.Facing=Facing;
             Person.Pause=0;
             Paths[Best].RouteTo(Person,Station);
         }

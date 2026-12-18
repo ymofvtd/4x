@@ -161,6 +161,9 @@ namespace SteppeCity
     inline const FVector2D Centre{0,-3};
     constexpr double DefaultSpan=60, CitySlope=.276, Tilt=43.;
     constexpr int32 Columns=40, Rows=30, Capacity=Columns*Rows;
+    // Permanent perimeter towers share one progression record beyond the lawn's plots.
+    constexpr int32 TowerPlot=Capacity;
+    constexpr int32 TowerPlan=int32(EBuilding::Watchtower);
     constexpr double TileSize=64./Columns; // Preserve the 64 m by 48 m lawn.
     constexpr float ModelScale(int32 Plan) { return Catalog[Plan].ScalePercent*.01f; }
     static_assert([] {
@@ -193,7 +196,7 @@ namespace SteppeCity
     // immediately north-east of the central intersection.
     inline bool Fits(int32 Plot,int32 Plan)
     {
-        if (!InCity(Plot) || !IsSettlement(Plan)) return false;
+        if (!InCity(Plot) || !IsSettlement(Plan) || Plan==TowerPlan) return false;
         const int32 Side=Catalog[Plan].Size;
         const int32 Half=Side/2;
         const int32 X=Plot%Columns, Y=Plot/Columns;

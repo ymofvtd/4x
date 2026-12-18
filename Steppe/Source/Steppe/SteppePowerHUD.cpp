@@ -7,12 +7,12 @@
 #include "Kismet/GameplayStatics.h"
 #include "Sound/SoundWaveProcedural.h"
 
-// A soft plucked fifth. Synthesis keeps the UI independent of editor-only sounds.
-void ASteppeHUD::Chime(bool Reward)
+// A soft plucked fifth, with a resolving flourish for headquarters progression.
+void ASteppeHUD::Chime(bool Reward,bool Headquarters)
 {
     if (!GetWorld()->AllowAudioPlayback() || !GetWorld()->GetAudioDevice()) return;
     constexpr int32 Rate=24000;
-    const float Length=Reward ? .52f : .11f;
+    const float Length=Headquarters ? 1.1f : Reward ? .52f : .11f;
     auto* Wave=NewObject<USoundWaveProcedural>(this);
     Wave->SetSampleRate(Rate);
     Wave->NumChannels=1;
@@ -27,7 +27,10 @@ void ASteppeHUD::Chime(bool Reward)
     for (int32 I=0; I<Samples.Num(); ++I)
     {
         const double T=double(I)/Rate;
-        Samples[I]=int16(Reward ? 5000*(Note(T,523.25,10)+Note(T-.09,784.,11)) : 3100*Note(T,659.,47));
+        if (Headquarters)
+            Samples[I]=int16(4300*(Note(T,392.,6)+Note(T-.09,523.25,7)+Note(T-.20,659.25,8)+
+                Note(T-.32,784.,9)+.5*Note(T-.32,1046.5,10)));
+        else Samples[I]=int16(Reward ? 5000*(Note(T,523.25,10)+Note(T-.09,784.,11)) : 3100*Note(T,659.,47));
     }
     Wave->QueueAudio(reinterpret_cast<const uint8*>(Samples.GetData()),Samples.Num()*sizeof(int16));
     if (auto* Voice=UGameplayStatics::SpawnSound2D(this,Wave)) Voice->FadeOut(Length,0.f);
@@ -118,7 +121,13 @@ void ASteppeHUD::PowerChange(int64 NewValue,double Time)
         Display.Gain=(Time-Display.Changed<.86 ? Display.Gain : 0)+NewValue-Display.To;
         Display.To=NewValue;
         Display.Changed=Time;
-        if (Display.Gain>0) Chime(true);
+        if (Display.Gain>0)
+        {
+            bool Headquarters=false;
+            for (const auto& Effect:Map->Workers.Completions)
+                Headquarters|=Effect.Headquarters && Time-Effect.Started<.25;
+            Chime(true,Headquarters);
+        }
     }
 }
 

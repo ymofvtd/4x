@@ -125,10 +125,12 @@ bool ASteppeController::TestDeveloped()
     const int32 HQPlot=Layout.IndexOfByKey(HQ);
     Progress.FindChecked(HQPlot).Level=RewardedHQ;
     UpdateBuildingMaterial(HQPlot);
+    Progress.FindChecked(TowerPlot).Level=Catalog[TowerPlan].MaxLevel;
+    UpdateBuildingMaterial(TowerPlot);
     // Preserve generous spacing between buildings for worker route inspection.
     for (int32 Plan=0; Plan<Count; ++Plan)
     {
-        if (!IsSettlement(Plan) || Plan==HQ) continue;
+        if (!IsSettlement(Plan) || Plan==HQ || Plan==TowerPlan) continue;
         FSteppeBuild State;
         State.Level=Catalog[Plan].MaxLevel;
         for (int32 Copy=0; Copy<Catalog[Plan].Limit; ++Copy)
@@ -203,7 +205,7 @@ bool ASteppeController::CheckCityStats() const
         if (RemainingAt(Id)) Pending+=Rule.PowerAt(Level+1)-Rule.PowerAt(Level);
         ++Plots;
     }
-    if (Plots!=Progress.Num() || InstanceCount(int32(EBuilding::Watchtower))>1 ||
+    if (Plots!=Progress.Num() || InstanceCount(TowerPlan)!=1 || LevelAt(TowerPlot)<1 || Owners.Contains(TowerPlot) ||
         Power(EPower::Building)!=Total || PendingPower()!=Pending) return false;
     int64 RowPower=0;
     for (const auto& Row:PowerRows())

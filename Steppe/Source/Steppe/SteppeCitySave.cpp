@@ -10,7 +10,7 @@
 namespace
 {
 // Keep the installed slot names so existing profiles and the local sandbox remain discoverable.
-constexpr int32 CityRevision=5;
+constexpr int32 CityRevision=6;
 
 int32 SavedPlan(FName Key)
 {
@@ -67,7 +67,7 @@ void ASteppeController::ClearCity()
         if (Actor) Actor->Destroy();
         Actor=nullptr;
     }
-    Layout.Init(INDEX_NONE,Capacity);
+    Layout.Init(INDEX_NONE,Capacity+1);
     Owners.Init(INDEX_NONE,Capacity);
     Progress.Reset();
     ShowPlan(INDEX_NONE);
@@ -91,14 +91,15 @@ void ASteppeController::ClearCity()
 
 void ASteppeController::ResetCity(bool Test)
 {
+    using namespace SteppeCity;
 #if WITH_EDITOR || UE_BUILD_DEVELOPMENT
     bTestProfile=Test && CanTest();
 #endif
     ClearCity();
-    FSteppeBuild HQ;
-    HQ.Level=1;
-    if (!InstallPlot(SteppeCity::Rows/2*SteppeCity::Columns+SteppeCity::Columns/2,
-        int32(SteppeCity::EBuilding::Headquarters),HQ)) bReadOnlySave=bSaveFailed=true;
+    FSteppeBuild Starter;
+    Starter.Level=1;
+    if (!InstallPlot(Rows/2*Columns+Columns/2,int32(EBuilding::Headquarters),Starter) ||
+        !InstallPlot(TowerPlot,TowerPlan,Starter)) bReadOnlySave=bSaveFailed=true;
 #if WITH_EDITOR || UE_BUILD_DEVELOPMENT
     if (bTestProfile) FillStacks();
 #endif
@@ -135,9 +136,9 @@ void ASteppeController::LoadLayout(const FString& LegacySlot,const FString& V2Sl
         bSaveFailed=bReadOnlySave=true;
         UE_LOG(LogTemp,Warning,TEXT("City save %s incompatible or incomplete. Writes disabled."),*Slot);
     };
-    const bool V4=Data && Version==CityRevision && Data->Revision==4;
+    const bool LegacyCurrent=Data && Version==CityRevision && (Data->Revision==4 || Data->Revision==5);
     if (!Data || Data->Sandbox!=(Test && !Seed) || (Version>=3 &&
-        ((!V4 && Data->Revision!=Version) || Data->Plots.Num()!=Data->Progress.Num()))) { Protect(); return; }
+        ((!LegacyCurrent && Data->Revision!=Version) || Data->Plots.Num()!=Data->Progress.Num()))) { Protect(); return; }
 
     if (Version==CityRevision)
     {
@@ -191,19 +192,23 @@ void ASteppeController::LoadLayout(const FString& LegacySlot,const FString& V2Sl
             Node.Value<0 || Node.Value>Grid.Cells[Node.Key].Capacity) { Protect(); return; }
 
     // Limits apply to new placements only. Preserve paid copies over today's
-    // limit, including legacy hospitals, and never relocate a V3/V4 plot.
+    // limit, including legacy hospitals, and keep every lawn building in place.
     struct FRestore { int32 Plot, Plan; FVector2D Centre; FSteppeBuild State; };
     TArray<FRestore> Pending;
     TSet<FGuid> Jobs;
     bool HasHQ=false,HasTower=false;
+    FSteppeBuild TowerState;
+    TowerState.Level=1;
     Data->Plots.KeySort([](int32 A,int32 B){return A<B;});
     for (const auto& Pair:Data->Plots)
     {
         const int32 Id=Pair.Key, Plan=SavedPlan(Pair.Value);
+        const bool PermanentTowerRecord=Version==CityRevision && !LegacyCurrent;
         const int32 MaxPlots=Version==1 ? 16*12 : Version==2 ? 48*36 : Capacity;
         const bool IsHQ=Plan==int32(EBuilding::Headquarters);
         const bool IsTower=Plan==int32(EBuilding::Watchtower);
-        if (Id<0 || Id>=MaxPlots || !IsSettlement(Plan) || (IsHQ && HasHQ) || (IsTower && HasTower))
+        const bool ValidPosition=PermanentTowerRecord && IsTower ? Id==TowerPlot : Id>=0 && Id<MaxPlots;
+        if (!ValidPosition || !IsSettlement(Plan) || (IsHQ && HasHQ) || (IsTower && HasTower))
         {
             if (Version>=3) { Protect(); return; }
             UE_LOG(LogTemp,Display,TEXT("Leaving invalid or non-city plot %d (%s) in %s"),Id,*Pair.Value.ToString(),*Slot);
@@ -213,7 +218,7 @@ void ASteppeController::LoadLayout(const FString& LegacySlot,const FString& V2Sl
         HasTower|=IsTower;
         FSteppeBuild State;
         State.Level=1;
-        FVector2D CentrePoint;
+        FVector2D CentrePoint=FVector2D::ZeroVector;
         if (Version==1) CentrePoint=FVector2D(Id%16-7.5,Id/16-5.5)*4.;
         else if (Version==2) CentrePoint=FVector2D(Id%48-24,Id/48-18)*(64./48);
         else
@@ -242,9 +247,16 @@ void ASteppeController::LoadLayout(const FString& LegacySlot,const FString& V2Sl
             // Never recalculate or recharge the remaining work itself.
             if (State.SecondsLeft && !State.Duration)
                 State.Duration=FMath::Max(State.SecondsLeft,Catalog[Plan].Duration(State.Level+1));
-            CentrePoint=PlotCentre(Id,Plan);
+            if (!IsTower) CentrePoint=PlotCentre(Id,Plan);
         }
-        Pending.Add({Id,Plan,CentrePoint,State});
+        if (IsTower)
+        {
+            // Remove the old ground reservation. Retain completed levels and any
+            // paid upgrade. A previously unfinished level-one build is now free.
+            if (State.Level>0) TowerState=State;
+            else if (PermanentTowerRecord) { Protect(); return; }
+        }
+        else Pending.Add({Id,Plan,CentrePoint,State});
     }
     // Plan all positions before spawning. If scattered legacy plots fragment
     // the lawn, pack largest first in rows so every permitted copy survives.
@@ -280,10 +292,11 @@ void ASteppeController::LoadLayout(const FString& LegacySlot,const FString& V2Sl
     }
     for (const auto& Entry:Pending)
         if (!InstallPlot(Entry.Plot,Entry.Plan,Entry.State)) { Protect(); return; }
+    if (!InstallPlot(TowerPlot,TowerPlan,TowerState)) { Protect(); return; }
 
-    UE_LOG(LogTemp,Display,TEXT("City layout loaded %d of %d buildings from %s"),Pending.Num(),Data->Plots.Num(),*Slot);
+    UE_LOG(LogTemp,Display,TEXT("City layout loaded %d lawn buildings and perimeter towers from %s"),Pending.Num(),*Slot);
     if (Version==CityRevision) Settle();
-    if (Version!=CityRevision || Seed || V4) SaveLayout();
+    if (Version!=CityRevision || Seed || LegacyCurrent || !HasTower) SaveLayout();
 }
 
 void ASteppeController::SaveLayout()

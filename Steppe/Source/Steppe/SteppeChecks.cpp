@@ -214,6 +214,7 @@ void ASteppeController::SmokeTest(float Dt)
         constexpr int32 Pasture=int32(EBuilding::LivestockPasture), Quarry=int32(EBuilding::StoneQuarry);
         constexpr int32 GoldMine=int32(EBuilding::GoldMine), Hospital=int32(EBuilding::Hospital);
         auto Plot=[](int32 I,int32 Copy=0) {
+            if (I==TowerPlan) return TowerPlot;
             // The five producers occupy clusters of four on the outskirts.
             // Leave a second HQ-sized space open to exercise moves at capacity.
             constexpr struct { int32 X,Y; } Town[]={
@@ -296,8 +297,8 @@ void ASteppeController::SmokeTest(float Dt)
             for (auto& Actor:CityActors) Ready&=Actor->GetStaticMeshComponent()->GetStaticMesh()!=nullptr;
             for (int32 I=0; I<Capacity; ++I) Ready&=TileAt(TileCentre(I))==I;
             Require(Ready && Columns==40 && Rows==30 && FMath::IsNearlyEqual(TileSize,1.6) &&
-                Progress.Num()==1 && LevelAt(Layout.IndexOfByKey(0))==1,
-                TEXT("Space opens a 1,200 tile city with the starter headquarters"));
+                Progress.Num()==2 && LevelAt(Layout.IndexOfByKey(0))==1 && LevelAt(TowerPlot)==1 && !Owners.Contains(TowerPlot),
+                TEXT("Space opens a 1,200 tile city with the starter headquarters and four permanent lookouts"));
             Require(TileAt({-32,-24})==0 && TileAt({32,0})<0 && TileAt({0,24})<0 &&
                 TileAt({0,-24.01})<0 && TileAt({-32.01,0})<0,TEXT("grid boundaries"));
             EconomyChecks();
@@ -329,11 +330,11 @@ void ASteppeController::SmokeTest(float Dt)
                 auto* Original=Cast<USteppeCitySave>(UGameplayStatics::LoadGameFromSlot(OldSlot,0));
                 auto* Converted=Cast<USteppeCitySave>(UGameplayStatics::LoadGameFromSlot(CitySlot,0));
                 Require(Migrated && Restored==8 && Original && Original->Plots.OrderIndependentCompareEqual(Old->Plots) &&
-                    Converted && Converted->Plots.Num()==Restored && Converted->Progress.Num()==Restored,
+                    Converted && Converted->Plots.Num()==Restored+1 && Converted->Progress.Num()==Restored+1 && LevelAt(TowerPlot)==1,
                     V2 ? TEXT("V2 migration preserves original, maps gold and keeps excess copies but no world plans or second HQ") :
                     TEXT("V1 migration preserves original, maps gold and keeps excess copies but no world plans or second HQ"));
                 LoadLayout();
-                Require(!bSaveFailed && Progress.Num()==Restored && InstanceCount(GoldMine)==5,
+                Require(!bSaveFailed && Progress.Num()==Restored+1 && InstanceCount(GoldMine)==5,
                     TEXT("grandfathered city reloads without trimming or granting extra plots"));
                 ClearCity();
                 if (V2 && Converted)
@@ -354,7 +355,7 @@ void ASteppeController::SmokeTest(float Dt)
                     SaveLayout();
                     auto* Preserved=Cast<USteppeCitySave>(UGameplayStatics::LoadGameFromSlot(CitySlot,0));
                     Require(bReadOnlySave && bSaveFailed && !SetPlot(Dest,0) && Progress.IsEmpty() && Preserved &&
-                        Preserved->Plots.Num()==Restored && Preserved->Progress.IsEmpty(),
+                        Preserved->Plots.Num()==Restored+1 && Preserved->Progress.IsEmpty(),
                         TEXT("incomplete save rejected and protected against overwrite"));
                 }
                 Require(UGameplayStatics::DeleteGameInSlot(OldSlot,0) && UGameplayStatics::DeleteGameInSlot(CitySlot,0),
@@ -430,10 +431,13 @@ void ASteppeController::SmokeTest(float Dt)
             }
             else
             {
-                const int32 Tower=int32(EBuilding::Watchtower);
-                Require(HUD->TapAction(EMapAction::GoToBuilding,Tower) && !bUpgradeOpen && bCatalog &&
-                    CityGroup==int32(EGroup::Military) && Preview==Tower && Stock(1)==1'000'000'000,
-                    TEXT("Go to a missing requirement selects the plan without placing it"));
+                Require(HUD->TapAction(EMapAction::GoToBuilding,TowerPlan) && !bUpgradeOpen && !bCatalog &&
+                    SelectedPlot==TowerPlot && Preview<0 && Stock(1)==1'000'000'000,
+                    TEXT("Go to the permanent tower requirement selects its corner without placing it"));
+                ShowPlan(INDEX_NONE);
+                bCatalog=true;
+                CityFocus=CityGoal=Centre;
+                CityTarget=CitySpan=DefaultSpan;
                 Action(EMapAction::Category,int32(EGroup::Main));
             }
         }
@@ -443,6 +447,14 @@ void ASteppeController::SmokeTest(float Dt)
             // checking that the newly capped row is no longer clickable.
             const int32 Index=(Stage-6)/3;
             const auto& Plan=Catalog[Index];
+            if (Index==TowerPlan)
+            {
+                Require(InstanceCount(Index)==1 && LevelAt(TowerPlot)==1 && !HUD->TapAction(EMapAction::Preview,Index) &&
+                    !SetPlot(Dest,Index) && !Owners.Contains(TowerPlot),TEXT("perimeter towers require no buildable lawn plot"));
+                if (Stage%3==2) Require(HUD->TapAction(EMapAction::Category,int32(Catalog[Index+1].Group)),
+                    TEXT("switch to economic category"));
+                return;
+            }
             const bool Producer=Index>=Pasture && Index<=GoldMine;
             const int32 Copies=Producer ? 4 : 1;
             if (Stage%3==0)
@@ -506,9 +518,7 @@ void ASteppeController::SmokeTest(float Dt)
                     TapTile(Id);
                     auto* Built=Buildings[Id].Get();
                     Require(Footprint(Id,Index) && Built && !Built->IsHidden() &&
-                        (Index==int32(EBuilding::Watchtower) ?
-                            TowerMesh(Built,0) && TowerMesh(Built,0)->GetStaticMesh()==Mesh :
-                            Built->GetStaticMeshComponent()->GetStaticMesh()==Mesh) &&
+                        Built->GetStaticMeshComponent()->GetStaticMesh()==Mesh &&
                         Built->GetActorLocation().Equals(Location(Id,Index)) &&
                         Built->GetActorScale3D().Equals(FVector(ModelScale(Index)),.001) &&
                         InstanceCount(Index)==Copy+1 && LevelAt(Id)==0 && RemainingAt(Id)==Plan.Duration(1) &&
@@ -553,8 +563,8 @@ void ASteppeController::SmokeTest(float Dt)
             int32 Built=0, Occupied=0;
             for (int32 Plan:Layout) Built+=Plan>=0;
             for (int32 PlotId:Owners) Occupied+=PlotId>=0;
-            Require(Built==43 && Occupied==547 && Footprint(Dest,0,true),
-                TEXT("all 43 buildings fit on 547 tiles with room to move headquarters"));
+            Require(Built==43 && Occupied==531 && Footprint(Dest,0,true),
+                TEXT("42 lawn buildings fit on 531 tiles beside the permanent perimeter towers"));
             Capture(TEXT("CityBuilt"));
         }
         else if (Stage==End+1)
@@ -679,7 +689,7 @@ void ASteppeController::SmokeTest(float Dt)
             const int32 Tower=int32(EBuilding::Watchtower);
             const auto AfterPayment=Wallet;
             Action(EMapAction::GoToBuilding,Tower);
-            Require(SelectedPlot==Plot(Tower) && CityGoal.Equals(PlotCentre(Plot(Tower),Tower)) && !bUpgradeOpen &&
+            Require(SelectedPlot==TowerPlot && CityGoal.Equals(TowerCentre(TowerCorner)) && !bUpgradeOpen &&
                 Wallet==AfterPayment,TEXT("Go selects and centers the built prerequisite without charging"));
             ShowPlan(INDEX_NONE,Dest);
             CityFocus=CityGoal=PlotCentre(Dest,0)+FVector2D(0,2);
@@ -731,11 +741,16 @@ void ASteppeController::SmokeTest(float Dt)
         else if (Stage==End+12)
         {
             const int32 Id=Plot(GoldMine);
-            Require(SelectedPlot==Id && HUD->TapAction(EMapAction::Remove,0) && Footprint(Id,GoldMine,true) &&
-                !Buildings[Id] && InstanceCount(GoldMine)==3 && !BuildBlock(GoldMine),
-                TEXT("demolition frees exactly one producer slot and its entire footprint"));
-            Require(SetPlot(Id,GoldMine) && InstanceCount(GoldMine)==4 && !SetPlot(Plot(0),GoldMine),
-                TEXT("rebuild to four gold mines with the fifth blocked again"));
+            Require(SelectedPlot==Id && !SetPlot(Id,INDEX_NONE) && Footprint(Id,GoldMine) &&
+                Buildings[Id] && InstanceCount(GoldMine)==4 && BuildBlock(GoldMine),
+                TEXT("a built producer keeps its footprint and slot permanently"));
+            ShowPlan(INDEX_NONE);
+            // Restore the pending construction fixture for the mixed-job save test.
+            auto& Construction=Progress.FindChecked(Id);
+            Construction={};
+            Construction.Duration=Construction.SecondsLeft=Catalog[GoldMine].Duration(1);
+            Construction.JobId=FGuid::NewGuid();
+            UpdateBuildingMaterial(Id);
             Require(Buildings[Id]->GetStaticMeshComponent()->GetMaterial(0)!=
                 Buildings[Plot(GoldMine,1)]->GetStaticMeshComponent()->GetMaterial(0),
                 TEXT("producer construction highlights one plot"));
@@ -755,6 +770,7 @@ void ASteppeController::SmokeTest(float Dt)
             const auto Fractions=Remainders;
             const auto UpgradeId=JobAt(Plot(Quarry));
             const auto ConstructionId=JobAt(Plot(GoldMine));
+            const int32 TowerLevel=LevelAt(TowerPlot);
             CitySlot=TEXT("CityTest_")+FGuid::NewGuid().ToString();
             SaveLayout();
             ClearCity();
@@ -765,13 +781,21 @@ void ASteppeController::SmokeTest(float Dt)
                 RemainingAt(Plot(GoldMine))==Catalog[GoldMine].Duration(1)-1 && JobAt(Plot(GoldMine))==ConstructionId &&
                 RemainingAt(Plot(Quarry))==Catalog[Quarry].Duration(2)-1 && JobAt(Plot(Quarry))==UpgradeId;
             for (int32 I=0; I<SettlementCount; ++I)
+            {
+                if (I==TowerPlan) continue;
                 for (int32 Copy=0; Copy<Catalog[I].Limit; ++Copy)
                 {
                     const int32 Id=I==0 ? Dest : Plot(I,Copy);
                     bRestored&=Buildings[Id] && Footprint(Id,I);
                 }
+            }
+            const auto* TowerRoot=Buildings[TowerPlot].Get();
+            bRestored&=TowerRoot && !TowerRoot->GetStaticMeshComponent()->GetStaticMesh() &&
+                LevelAt(TowerPlot)==TowerLevel && !Owners.Contains(TowerPlot);
+            for (int32 Corner=0; Corner<TowerCount; ++Corner)
+                bRestored&=TowerMesh(Buildings[TowerPlot],Corner)!=nullptr;
             Require(UGameplayStatics::DeleteGameInSlot(CitySlot,0) && bRestored,
-                TEXT("restore all 43 footprints, wallet, remainders, levels and both timers from an isolated save"));
+                TEXT("restore 42 lawn footprints, perimeter towers, wallet, remainders, levels and both timers from an isolated save"));
             CitySlot.Reset();
             Advance(3600);
             Require(Buildings[Plot(Quarry)]->GetStaticMeshComponent()->GetMaterial(0)==

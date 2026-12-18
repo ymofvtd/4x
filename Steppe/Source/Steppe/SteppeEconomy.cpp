@@ -103,6 +103,7 @@ const TCHAR* ASteppeController::OrderBlock(int32 Plan,int32 TargetLevel) const
 const TCHAR* ASteppeController::BuildBlock(int32 Plan) const
 {
     if (!SteppeCity::IsSettlement(Plan)) return TEXT("World map only");
+    if (Plan==SteppeCity::TowerPlan) return TEXT("Limit reached");
     if (InstanceCount(Plan)>=InstanceLimit(Plan)) return TEXT("Limit reached");
     return OrderBlock(Plan,1);
 }

@@ -3,6 +3,7 @@
 #include "SteppeWorkProps.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMeshActor.h"
+#include "Engine/World.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "MeshDescription.h"
 #include "StaticMeshAttributes.h"
@@ -12,7 +13,7 @@ namespace
 // Use the same model metres, palette and UV0 animation channels as the city kit
 // (Tools/Sites/activity.py and CityMotion.hlsl). The whole crew is one draw per
 // active plot. The shader offsets its motion by world position.
-enum class ERig { Fixed, Lift, Swing, Wind, Dust };
+enum class ERig { Fixed, Lift, Swing, Dust };
 
 FVector2f WorksiteUV(FVector P,ERig Rig)
 {
@@ -20,7 +21,6 @@ FVector2f WorksiteUV(FVector P,ERig Rig)
     if (Rig==ERig::Lift) return {75.5f,P.Z>4.5 ? 0.f : 1.2f};
     // Swing both sleeves and the mallet about the carpenter's shoulders.
     if (Rig==ERig::Swing) return {66.5f+float(P.Y+3.35)/16,float(P.Z-3.48)};
-    if (Rig==ERig::Wind) return {40.5f,float(FMath::Max(0.,7.7-P.Z)*.16)};
     if (Rig==ERig::Dust) return {75.5f,float(P.Z*1.34)};
     return {30.5f,0};
 }
@@ -207,12 +207,25 @@ void MakePropShape(int32 Kind,FBeam Beam)
     }
     else if (Kind==Glints)
     {
-        for (int32 I=0; I<11; ++I)
+        for (int32 I=0; I<16; ++I)
         {
-            const double A=I*UE_TWO_PI/11;
-            const FVector P(4.26*FMath::Cos(A),4.26*FMath::Sin(A),1.4+(I%3)*1.56);
-            Beam(P,P+FVector(0,0,.26),.123,Brass,ERig::Fixed,4,.01);
-            Beam(P,P-FVector(0,0,.26),.123,Silk,ERig::Fixed,4,.01);
+            const double A=I*UE_TWO_PI/16;
+            const double Radius=5.7+.5*FMath::Sin(I*5.);
+            const FVector P(Radius*FMath::Cos(A),Radius*FMath::Sin(A),1.25+(I%5)*1.18);
+            const double Width=.19+.045*(I%3);
+            Beam(P,P+FVector(0,0,.58),Width,Silk,ERig::Fixed,4,.01);
+            Beam(P,P-FVector(0,0,.46),Width,Brass,ERig::Fixed,4,.01);
+        }
+    }
+    else if (Kind==CompletionRing)
+    {
+        // A thin gilded wave starts beneath the building and expands over the lawn.
+        for (int32 I=0; I<48; ++I)
+        {
+            const double A=I*UE_TWO_PI/48, B=(I+1)*UE_TWO_PI/48;
+            const FVector P(FMath::Cos(A),FMath::Sin(A),0), Q(FMath::Cos(B),FMath::Sin(B),0);
+            Beam(P*5.9+FVector(0,0,.15),Q*5.9+FVector(0,0,.15),.095,Brass);
+            Beam(P*5.7+FVector(0,0,.15),Q*5.7+FVector(0,0,.15),.052,Silk);
         }
     }
     else if (Kind==Deck)
@@ -229,35 +242,6 @@ void MakePropShape(int32 Kind,FBeam Beam)
         }
         for (int32 I=-7; I<=7; ++I)
             Beam({-1.91,.264*I,-.13},{1.91,.264*I,-.13},.132,I%2 ? Oak : Pine);
-    }
-    else if (Kind==Post)
-    {
-        // Signal court on the shared save footprint. A jade victory standard
-        // rises behind a drum and a pair of boxes for the perimeter garrison.
-        Beam({0,0,0},{0,0,.43},3.29,0x846048,ERig::Fixed,12);
-        Beam({0,0,.43},{0,0,.57},3.23,0xf3cb98,ERig::Fixed,12);
-        Beam({.86,0,.52},{.86,0,8.53},.155,Dark,ERig::Fixed,8);
-        Beam({.86,0,.5},{.86,0,1.48},.61,Oak,ERig::Fixed,8,.32);
-        Beam({.86,0,8.14},{.86,0,9.26},.445,Brass,ERig::Fixed,8,.02);
-        Beam({.86,-1.86,7.72},{.86,1.86,7.72},.093,Brass);
-        for (double S:{-1.,1.})
-        {
-            for (int32 I=0; I<9; ++I)
-            {
-                const double Y=S*(.31+.146*I);
-                Beam({.835,Y,7.7},{.835,Y,3.68+.121*I},.082,I==0 || I==8 ? Brass : Azure,ERig::Wind);
-            }
-            Beam({.75,S*.38,6.2},{.75,S*1.39,5.63},.101,Silk,ERig::Wind);
-            Beam({.75,S*.38,5.66},{.75,S*1.39,5.09},.101,Brass,ERig::Wind);
-            Beam({-.46,1.52*S,.92},{1.17,1.52*S,.92},.414,Red);
-            for (double X:{-.19,.92})
-                Beam({X-.077,1.52*S,.92},{X+.077,1.52*S,.92},.446,Brass);
-            Beam({-1.42,.64*S,.53},{-1.42,.64*S,1.65},.13,Dark);
-        }
-        Beam({-2.04,0,1.87},{-.86,0,1.87},.895,Red,ERig::Fixed,16);
-        Beam({-2.15,0,1.87},{-2.02,0,1.87},.956,Brass,ERig::Fixed,16);
-        Beam({-2.17,0,1.87},{-2.15,0,1.87},.817,Silk,ERig::Fixed,16);
-        Beam({-2.19,0,1.87},{-2.16,0,1.87},.255,Red,ERig::Fixed,12);
     }
 }
 }
@@ -360,7 +344,7 @@ const FName SupplyTag(TEXT("WorkSupplies")), WorkTag(TEXT("Worksite")), FootingT
 template<class FVisit>
 void VisitWorks(AStaticMeshActor* Building,FVisit Visit)
 {
-    Visit(Building->GetStaticMeshComponent());
+    if (Building->GetStaticMeshComponent()->GetStaticMesh()) Visit(Building->GetStaticMeshComponent());
     for (int32 I=0; I<SteppeCity::TowerCount; ++I)
         if (auto* Tower=SteppeCity::TowerMesh(Building,I)) Visit(Tower);
 }
@@ -385,11 +369,29 @@ void ASteppeController::UpdateWorksite(int32 Plot,UMaterialInstanceDynamic* Pale
         if (Active) SteppeProps::Attach(Building,Base,WorkTag,WorkProp(SteppeProps::Scaffold),Palette);
         else if (HadSite && bCity && !Building->IsHidden())
         {
-            auto* Flash=SteppeProps::Attach(Building,Base,TEXT("WorkFinish"),WorkProp(SteppeProps::Glints),Palette);
-            Workers.Flashes.Add(Flash,0.);
+            auto& Completion=Workers.Completions.AddDefaulted_GetRef();
+            Completion.Started=GetWorld()->GetTimeSeconds();
+            Completion.Design=Layout[Plot];
+            Completion.Level=LevelAt(Plot);
+            Completion.Headquarters=Completion.Design==int32(EBuilding::Headquarters);
+            Completion.Glints=SteppeProps::Attach(Building,Base,TEXT("WorkFinish"),WorkProp(SteppeProps::Glints),Palette);
+            Completion.Ring=SteppeProps::Attach(Building,Base,TEXT("WorkFinish"),WorkProp(SteppeProps::CompletionRing),Palette);
+            Completion.Ring->SetRelativeScale3D(FVector(.65,.65,1.));
+            if (Completion.Headquarters)
+            {
+                Completion.Echo=SteppeProps::Attach(Building,Base,TEXT("WorkFinish"),WorkProp(SteppeProps::CompletionRing),Palette);
+                Completion.Echo->SetVisibility(false);
+            }
         }
     });
     if (!Active) return;
+    if (!Building->GetStaticMeshComponent()->GetStaticMesh())
+    {
+        // Perimeter watchtowers have scaffolding but no stand-alone supply plot.
+        const double Fraction=1.-double(RemainingAt(Plot))/FMath::Max<int64>(1,DurationAt(Plot));
+        UpdateWorkStage(Plot,FMath::Clamp(int32(Fraction*4),0,3));
+        return;
+    }
     const FCost Price=Progress.FindChecked(Plot).DeliveryCost(Layout[Plot]);
     int32 N=0;
     for (int32 R=0; R<ResourceCount; ++R) if (Price[R]>0) ++N;

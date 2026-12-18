@@ -73,7 +73,7 @@ public:
 enum class ESteppeTest : uint8 { Fill, Refill, Billion, Maximum, Empty, Clear, Advance, Finish, Reset, ToggleUnlimited };
 #endif
 enum class EMapAction : uint8 { Toggle, Region, Zone, Start, Site, CycleSite, Gate, Find, Tier, Node,
-    City, Catalog, Category, Preview, InspectPlan, Cancel, Remove, BuildingInfo, ViewUpgrade, GoToBuilding, Upgrade, Gather, Ignore,
+    City, Catalog, Category, Preview, InspectPlan, Cancel, BuildingInfo, ViewUpgrade, GoToBuilding, Upgrade, Gather, Ignore,
     Backpack, Packs, Timer, Speed, Power, Attributes, Ledger };
 
 UCLASS()
@@ -113,7 +113,11 @@ public:
     bool bSaveFailed=false;
     bool SaveReadOnly() const { return bReadOnlySave; }
     bool CityTraveling() const { return CityTrip>0 && CityTrip<1; }
-    int32 PlotAt(int32 Tile) const { return Owners.IsValidIndex(Tile) ? Owners[Tile] : INDEX_NONE; }
+    int32 PlotAt(int32 Tile) const
+    {
+        if (Tile==SteppeCity::TowerPlot && Progress.Contains(Tile)) return Tile;
+        return Owners.IsValidIndex(Tile) ? Owners[Tile] : INDEX_NONE;
+    }
     int32 PlanAt(int32 Tile) const
     {
         const int32 Plot=PlotAt(Tile);
@@ -218,7 +222,7 @@ private:
     void UpdateWorkStage(int32 Plot,int32 Stage);
     void GrowDeliveryPool(int32 Count);
     UPROPERTY(Transient) TArray<TObjectPtr<class AStaticMeshActor>> Buildings;
-    TArray<int32> Layout; // One plan per plot centre.
+    TArray<int32> Layout; // One plan per plot centre and the permanent perimeter towers.
     TArray<int32> Owners; // Owning plot centre for every covered tile.
     TMap<int32,FSteppeBuild> Progress; // Only occupied plots.
     TArray<int64> Wallet, Remainders;

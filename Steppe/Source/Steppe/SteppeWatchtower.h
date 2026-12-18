@@ -8,8 +8,7 @@ class UMaterialInterface;
 
 namespace SteppeCity
 {
-    // One banner post on the original plot owns four wall-mounted outposts.
-    // The perimeter meshes have no independent identity, collision or save data.
+    // The permanent perimeter state owns four wall-mounted outposts with a shared level.
     inline constexpr int32 TowerCount=4;
     FVector2D TowerCentre(int32 Corner);
     UStaticMeshComponent* TowerMesh(AStaticMeshActor* Root,int32 Corner);

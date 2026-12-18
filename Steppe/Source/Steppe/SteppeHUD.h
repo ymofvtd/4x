@@ -123,6 +123,7 @@ private:
     void BuildMenu();
     void BuildingArt(FVector2D P,int32 Design,double Side);
     void DrawUpgrade();
+    void DrawCompletion();
     void ProgressLine(FVector2D Start,double Width,double Completed,bool OnPaper);
     void PlotControls(double Field);
     void UpgradeArrow(FVector2D P,double Size,uint32 Color);
@@ -131,7 +132,7 @@ private:
     void PowerPreview(FVector2D P,double Width,int32 Plan,int32 Level,double Size);
     void DrawPowerBadge(double Field);
     void PowerChange(int64 NewValue,double Time);
-    void Chime(bool Reward);
+    void Chime(bool Reward,bool Headquarters=false);
     struct FPowerDisplay
     {
         uint64 Epoch=MAX_uint64;
@@ -153,9 +154,10 @@ private:
     void LedgerTap(int32 Control);
     void DrawLedger();
     void OpenLedger(bool Power);
+    bool bHoverEnabled=true;
     bool CityHover(FVector2D P,double Width,double Height) const
     {
-        return FMath::Abs(Mouse.X-P.X)<Width*.5 && FMath::Abs(Mouse.Y-P.Y)<Height*.5;
+        return bHoverEnabled && FMath::Abs(Mouse.X-P.X)<Width*.5 && FMath::Abs(Mouse.Y-P.Y)<Height*.5;
     }
     void CityMarker();
     struct FPlotPopup

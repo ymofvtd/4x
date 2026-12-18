@@ -68,7 +68,7 @@ void ASteppeController::CreateCity()
     GhostMaterial->SetVectorParameterValue(TEXT("PreviewTint"),FLinearColor::White);
     Display=CityMesh(GetWorld(),nullptr,Origin);
     Display->SetActorHiddenInGame(true);
-    Buildings.SetNum(Capacity);
+    Buildings.SetNum(Capacity+1);
 #if !UE_BUILD_SHIPPING
     if (bChecking)
     {
@@ -191,9 +191,11 @@ void ASteppeController::UpdateBuildingMaterial(int32 Plot)
 bool ASteppeController::InstallPlot(int32 Plot,int32 Plan,const FSteppeBuild& State)
 {
     using namespace SteppeCity;
-    if (!IsClear(Plot,Plan) || (Plan==int32(EBuilding::Watchtower) && InstanceCount(Plan))) return false;
-    auto* Actor=CityMesh(GetWorld(),Catalog[Plan].Key,Location(Plot,Plan),ModelScale(Plan));
-    if (!Actor->GetStaticMeshComponent()->GetStaticMesh())
+    const bool Perimeter=Plot==TowerPlot && Plan==TowerPlan;
+    if (Perimeter ? Progress.Contains(Plot) : !IsClear(Plot,Plan)) return false;
+    auto* Actor=Perimeter ? CityMesh(GetWorld(),nullptr,Origin) :
+        CityMesh(GetWorld(),Catalog[Plan].Key,Location(Plot,Plan),ModelScale(Plan));
+    if (!Perimeter && !Actor->GetStaticMeshComponent()->GetStaticMesh())
     {
         Actor->Destroy();
         return false;
@@ -201,7 +203,7 @@ bool ASteppeController::InstallPlot(int32 Plot,int32 Plan,const FSteppeBuild& St
     Buildings[Plot]=Actor;
     Layout[Plot]=Plan;
     Progress.Add(Plot,State);
-    ForEachTile(Plot,Plan,[&](int32 Tile){ Owners[Tile]=Plot; });
+    if (!Perimeter) ForEachTile(Plot,Plan,[&](int32 Tile){ Owners[Tile]=Plot; });
     UpdateBuildingMaterial(Plot);
     Actor->SetActorHiddenInGame(!bCity);
     return true;
@@ -210,8 +212,7 @@ bool ASteppeController::InstallPlot(int32 Plot,int32 Plan,const FSteppeBuild& St
 bool ASteppeController::SetPlot(int32 Plot,int32 Plan,int32 From,int64 ExpectedRevision,FGuid TransactionId)
 {
     using namespace SteppeCity;
-    if (!BeginOrder(ExpectedRevision,TransactionId) || !InCity(Plot)) return false;
-    if (Plan==INDEX_NONE) From=Plot;
+    if (Plan==INDEX_NONE || !BeginOrder(ExpectedRevision,TransactionId) || !InCity(Plot)) return false;
     if (From==INDEX_NONE)
     {
         if (BuildBlock(Plan)) return false;
@@ -229,13 +230,9 @@ bool ASteppeController::SetPlot(int32 Plot,int32 Plan,int32 From,int64 ExpectedR
         Commit(TransactionId);
         return true;
     }
-    if (!Progress.Contains(From)) return false;
-    if (Plan==INDEX_NONE && Layout[From]==int32(EBuilding::Headquarters)) return false;
-    if (Plan!=INDEX_NONE)
-    {
-        if (Layout[From]!=Plan || !IsClear(Plot,Plan,From)) return false;
-        if (Plot==From) return true;
-    }
+    if (From==TowerPlot || !Progress.Contains(From)) return false;
+    if (Layout[From]!=Plan || !IsClear(Plot,Plan,From)) return false;
+    if (Plot==From) return true;
     // A move transfers exactly one reservation, its timer and its actor.
     Workers.Dirty=true;
     ForEachTile(From,Layout[From],[&](int32 Tile){ Owners[Tile]=INDEX_NONE; });
@@ -243,12 +240,6 @@ bool ASteppeController::SetPlot(int32 Plot,int32 Plan,int32 From,int64 ExpectedR
     const auto State=Progress.FindAndRemoveChecked(From);
     auto* Actor=Buildings[From].Get();
     Buildings[From]=nullptr;
-    if (Plan==INDEX_NONE)
-    {
-        Actor->Destroy();
-        Commit(TransactionId);
-        return true;
-    }
     Layout[Plot]=Plan;
     Progress.Add(Plot,State);
     Buildings[Plot]=Actor;
@@ -313,9 +304,7 @@ void ASteppeController::ShowPlan(int32 Index,int32 Source)
         (Source==INDEX_NONE ? BuildBlock(Index)!=nullptr : !Progress.Contains(Source) || Layout[Source]!=Index)))
         Index=Source=INDEX_NONE;
     if (MovingPlot() && Buildings[SelectedPlot]) Buildings[SelectedPlot]->SetActorHiddenInGame(!bCity);
-    constexpr int32 Tower=int32(SteppeCity::EBuilding::Watchtower);
-    if (Preview==Tower && Index!=Tower) SteppeCity::SyncTowers(Display,-1,nullptr);
-    if (Source<0 || PlanAt(Source)!=Tower) TowerCorner=INDEX_NONE;
+    if (Source!=SteppeCity::TowerPlot) TowerCorner=INDEX_NONE;
     SelectedPlot=Source;
     Preview=Index;
     bUpgradeOpen=bBuildingInfo=false;
@@ -330,7 +319,6 @@ void ASteppeController::ShowPlan(int32 Index,int32 Source)
         Display->SetActorScale3D(FVector(SteppeCity::ModelScale(Index)));
         GhostMaterial->SetVectorParameterValue(TEXT("Size"),FLinearColor::White*SteppeCity::ModelScale(Index));
         Component->SetMaterial(0,GhostMaterial);
-        if (Index==Tower) SteppeCity::SyncTowers(Display,0,GhostMaterial);
     }
     UpdateGhost(INDEX_NONE);
 }
@@ -356,7 +344,12 @@ void ASteppeController::GoToBuilding(int32 Plan)
     if (Best>=0)
     {
         ShowPlan(INDEX_NONE,Best);
-        CityGoal=PlotCentre(Best,Plan);
+        if (Best==TowerPlot)
+        {
+            TowerCorner=0;
+            CityGoal=TowerCentre(TowerCorner);
+        }
+        else CityGoal=PlotCentre(Best,Plan);
         CityTarget=Catalog[Plan].Size*TileSize*3.4;
         return;
     }
@@ -383,16 +376,16 @@ void ASteppeController::UpdateGhost(int32 Tile)
     if (bValid)
     {
         Display->SetActorLocation(Location(Tile,Preview));
-        if (Preview==int32(EBuilding::Watchtower)) SyncTowers(Display,0,GhostMaterial);
     }
     // Hovering leaves the city clear. Only a selection gets a gold outline.
-    const int32 Plot=Preview>=0 ? Tile : SelectedPlot;
+    const int32 Plot=Preview>=0 ? Tile : SelectedPlot==TowerPlot ? INDEX_NONE : SelectedPlot;
     const int32 Plan=Preview>=0 ? Preview : PlanAt(Plot);
     const int32 Highlight=Plot<0 ? 0 : bValid ? Preview+1 : Preview>=0 ? -1 : -2;
     CityGround->SetVectorParameterValue(TEXT("Cursor"),
         FLinearColor(Plot%Columns,Plot/Columns,Highlight));
     CityGround->SetVectorParameterValue(TEXT("BuildState"),
-        FLinearColor(bCatalog || Preview>=0,SelectedPlot+1,IsSettlement(Plan) ? 256*Catalog[Plan].Size+Catalog[Plan].ScalePercent : 0));
+        FLinearColor(bCatalog || Preview>=0,SelectedPlot==TowerPlot ? 0 : SelectedPlot+1,
+            IsSettlement(Plan) ? 256*Catalog[Plan].Size+Catalog[Plan].ScalePercent : 0));
 }
 
 int32 ASteppeController::CityPick(FVector2D Pixel,bool bRoof,FVector2D* Hit,int32* Corner) const
@@ -417,19 +410,19 @@ int32 ASteppeController::CityPick(FVector2D Pixel,bool bRoof,FVector2D* Hit,int3
     }
     const int32 Tile=TileAt(Point);
     if (Corner) *Corner=INDEX_NONE;
-    if (bRoof)
-        for (const auto& Pair:Progress)
+    if (bRoof && Progress.Contains(TowerPlot))
+    {
+        const int32 Index=TowerHit(Buildings[TowerPlot],Ray,GroundHit);
+        if (Index>=0)
         {
-            if (Layout[Pair.Key]!=int32(EBuilding::Watchtower)) continue;
-            const int32 Index=TowerHit(Buildings[Pair.Key],Ray,GroundHit);
-            if (Index<0) break;
             if (Corner) *Corner=Index;
-            return Pair.Key;
+            return TowerPlot;
         }
+    }
     // A click on a tall roof can land on the grass behind it.
     if (bRoof && PlanAt(Tile)<0)
     {
-        for (int32 Id=0; Id<Buildings.Num(); ++Id)
+        for (int32 Id=0; Id<Capacity; ++Id)
         {
             if (!Buildings[Id]) continue;
             const auto Bounds=Buildings[Id]->GetStaticMeshComponent()->Bounds;
@@ -476,7 +469,7 @@ void ASteppeController::CityPointer(ASteppeHUD& HUD,FVector2D P,int32 Height,boo
         {
             FVector2D Hit;
             PressedPlot=PlotAt(CityPick(P,true,&Hit,&PressedCorner));
-            if (PressedPlot>=0 && PressedPlot==SelectedPlot)
+            if (PressedPlot>=0 && PressedPlot!=SteppeCity::TowerPlot && PressedPlot==SelectedPlot)
                 GrabOffset=Hit-SteppeCity::PlotCentre(SelectedPlot,PlanAt(SelectedPlot));
         }
     }
@@ -487,7 +480,7 @@ void ASteppeController::CityPointer(ASteppeHUD& HUD,FVector2D P,int32 Height,boo
         {
             bMoved=true;
             const bool Held=GetWorld()->GetRealTimeSeconds()-PressedTime>=HoldSeconds;
-            if (!bPressOnUI && Held && PressedPlot>=0 && PressedPlot==SelectedPlot && PressedCorner<0)
+            if (!bPressOnUI && Held && PressedPlot>=0 && PressedPlot!=SteppeCity::TowerPlot && PressedPlot==SelectedPlot && PressedCorner<0)
             {
                 ShowPlan(PlanAt(SelectedPlot),SelectedPlot);
                 bOver=HUD.OverHUD(P);
@@ -553,11 +546,6 @@ void ASteppeController::CityInput(double Dt)
         if (Preview>=0 || SelectedPlot>=0 || InspectedPlan>=0) ShowPlan(INDEX_NONE);
         else if (bCatalog) Action(EMapAction::Catalog);
         else { RequestCity(); return; }
-    }
-    if (WasInputKeyJustPressed(EKeys::Delete) && SelectedPlot>=0)
-    {
-        bDrag=false;
-        Action(EMapAction::Remove);
     }
     if (WasInputKeyJustPressed(EKeys::Home))
     {

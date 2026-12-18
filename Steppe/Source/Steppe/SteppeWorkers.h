@@ -48,6 +48,15 @@ struct FDeliveryWorker
     bool Returning=false, Unloading=false, HasCart=false;
 };
 
+struct FCityCompletion
+{
+    TWeakObjectPtr<UStaticMeshComponent> Glints, Ring, Echo;
+    double Started=0;
+    int32 Design=INDEX_NONE, Level=0;
+    bool Headquarters=false;
+    double Duration() const { return Headquarters ? 2.5 : Level>1 ? 1.65 : 1.1; }
+};
+
 struct FCityWorkers
 {
     // Only the completed HQ level affects the visible population.
@@ -59,7 +68,7 @@ struct FCityWorkers
     TArray<FDeliveryWorker> Carriers;
     TArray<FSupplyJob> Supplies;
     TMap<int32,int32> Stages;
-    TMap<TWeakObjectPtr<UStaticMeshComponent>,double> Flashes;
+    TArray<FCityCompletion> Completions;
 #if WITH_EDITOR || UE_BUILD_DEVELOPMENT
     bool Enabled=true, DebugPaths=false, DebugCargo=false;
     void Simulate(int32 Plot,int32 Level);

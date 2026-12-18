@@ -13,7 +13,7 @@ namespace SteppeProps
     // Mesh IDs 0..4 match EResource so workers and supply stacks share geometry.
     enum : int32
     {
-        Cart=SteppeCity::ResourceCount, Scaffold, Foundation, Frame, Glints, Post, Deck
+        Cart=SteppeCity::ResourceCount, Scaffold, Foundation, Frame, Glints, Deck, CompletionRing
     };
 
     UStaticMesh* Make(UMaterialInterface* Material,int32 Kind);

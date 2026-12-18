@@ -601,6 +601,7 @@ void ASteppeHUD::DrawConfirmation()
     if (!Confirm) Bag.Confirmation.Hide(Now);
     if (!Bag.Confirmation.Visible(Now)) return;
     Hits.Reset();
+    TGuardValue<bool> Hover(bHoverEnabled,bHoverEnabled && Confirm);
     TGuardValue<float> Fade(Canvas->Canvas->AlphaModulate,Bag.Confirmation.Opacity(Now));
     const double Pop=1.+.13*Bag.Confirmation.Offset(Now);
     Scale*=Pop;
@@ -1011,7 +1012,14 @@ void ASteppeHUD::DrawBackpack()
     }
 
     TGuardValue<float> Fade(Canvas->Canvas->AlphaModulate,Bag.Motion.Opacity(Now));
-    DrawBagContents(TimedPlot);
+    bool Confirm=Bag.bConfirm || Bag.Confirmation.Visible(Now);
+#if WITH_EDITOR || UE_BUILD_DEVELOPMENT
+    Confirm|=Bag.bReset;
+#endif
+    {
+        TGuardValue<bool> Hover(bHoverEnabled,bHoverEnabled && !Confirm);
+        DrawBagContents(TimedPlot);
+    }
     DrawConfirmation();
     if (!Bag.bOpen) Hits.Reset();
 }

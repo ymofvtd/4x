@@ -28,11 +28,12 @@ void ASteppeController::MilestoneTour(float Dt)
     auto Capture=[](const TCHAR* What) {
         FScreenshotRequest::RequestScreenshot(FString(TEXT("Milestone_"))+What+TEXT(".png"),false,false);
     };
-    const int32 HQPlan=int32(EBuilding::Headquarters),TowerPlan=int32(EBuilding::Watchtower);
+    const int32 HQPlan=int32(EBuilding::Headquarters);
     const int32 HQ=Layout.IndexOfByKey(HQPlan),Tower=Layout.IndexOfByKey(TowerPlan);
     auto Towers=[&]() {
-        if (Tower<0 || InstanceCount(TowerPlan)!=1) return false;
+        if (Tower!=TowerPlot || InstanceCount(TowerPlan)!=1 || Owners.Contains(TowerPlot)) return false;
         const auto* Base=Buildings[Tower]->GetStaticMeshComponent();
+        if (Base->GetStaticMesh()) return false;
         int32 Copies=0;
         TInlineComponentArray<UStaticMeshComponent*> Meshes(Buildings[Tower].Get());
         for (auto* Component:Meshes) Copies+=Component->GetStaticMesh()==Model(TEXT("Watchtower"));
@@ -77,7 +78,7 @@ void ASteppeController::MilestoneTour(float Dt)
         break;
     case 1:
     {
-        if (!Check(Towers(),TEXT("one post, four non-colliding lookouts with shared palette"))) return;
+        if (!Check(Towers(),TEXT("four permanent non-colliding lookouts with shared palette and no lawn footprint"))) return;
         if (!Check(WorkerChecks(),TEXT("delivery simulation and pooling"))) return;
         const int64 Before=Power();
         LoadLayout();
@@ -101,7 +102,7 @@ void ASteppeController::MilestoneTour(float Dt)
             CityPointer(*HUD,P,Height,true,false);
             Check(SelectedPlot<0,TEXT("press defers selection"));
             CityPointer(*HUD,P,Height,false,true);
-            Check(SelectedPlot==Tower && TowerCorner==I && LevelAt(Tower)==21,TEXT("corner click selects shared plot"));
+            Check(SelectedPlot==Tower && TowerCorner==I && LevelAt(Tower)==21,TEXT("corner click selects the shared tower progression"));
             ShowPlan(INDEX_NONE);
         }
         const int32 Mine=Layout.IndexOfByKey(int32(EBuilding::GoldMine));
@@ -256,6 +257,10 @@ void ASteppeController::MilestoneTour(float Dt)
     case 31:
         Check(!Workers.ActiveDeliveries && HUD->PowerDisplay.Gain==Catalog[HQPlan].PowerAt(21)-Catalog[HQPlan].PowerAt(20),
             TEXT("completion cleans up deliveries and animates exact gain"));
+        Check(Workers.Completions.ContainsByPredicate([](const FCityCompletion& Effect) {
+            return Effect.Headquarters && Effect.Level==21 && Effect.Glints.IsValid() &&
+                Effect.Ring.IsValid() && Effect.Echo.IsValid();
+        }),TEXT("headquarters upgrade creates sparks and two expanding gold waves"));
         Capture(TEXT("Gain"));
         break;
     case 32:

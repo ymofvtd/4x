@@ -1,7 +1,9 @@
 #include "SteppeGame.h"
 #include "SteppeWorkProps.h"
+#include "SteppeWatchtower.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMeshActor.h"
+#include "Engine/World.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #if WITH_EDITOR || UE_BUILD_DEVELOPMENT
 #include "DrawDebugHelpers.h"
@@ -42,6 +44,12 @@ struct FSupplyPaths
     template<class FVisit>
     void Around(const ASteppeController& City,int32 Plot,FVisit Visit) const
     {
+        if (Plot==SteppeCity::TowerPlot)
+        {
+            for (int32 X:{-1,Columns})
+                for (int32 Y:{-1,Rows}) Visit(Cell(X,Y));
+            return;
+        }
         const int32 Side=Catalog[City.PlanAt(Plot)].Size;
         const int32 X=Plot%Columns-Side/2, Y=Plot/Columns-Side/2;
         for (int32 I=0; I<Side; ++I)
@@ -211,7 +219,7 @@ void FCityWorkers::Reset()
     HideCarriers();
     Supplies.Reset();
     Stages.Reset();
-    Flashes.Reset();
+    Completions.Reset();
 #if WITH_EDITOR || UE_BUILD_DEVELOPMENT
     TestPlot=INDEX_NONE;
     TestLevel=0;
@@ -336,19 +344,38 @@ void FCityWorkers::TickDeliveries(ASteppeController& City,double Dt)
         City.UpdateWorkStage(Stage.Key,Step);
         Stage.Value=Step;
     }
-    for (auto It=Flashes.CreateIterator();It;++It)
+    const double Now=City.GetWorld()->GetTimeSeconds();
+    for (int32 I=Completions.Num()-1; I>=0; --I)
     {
-        auto* Part=It.Key().Get();
-        const double T=(It.Value()+=Dt)/.72;
-        if (!Part || T>=1.)
+        const auto& Effect=Completions[I];
+        const double Age=Now-Effect.Started;
+        const double T=FMath::Clamp(Age/Effect.Duration(),0.,1.);
+        auto* Glints=Effect.Glints.Get();
+        if (!Glints || T>=1.)
         {
-            if (Part) Part->DestroyComponent();
-            It.RemoveCurrent();
+            for (auto* Part:{Glints,Effect.Ring.Get(),Effect.Echo.Get()})
+                if (Part) Part->DestroyComponent();
+            Completions.RemoveAtSwap(I,EAllowShrinking::No);
             continue;
         }
-        Part->SetRelativeLocation(FVector(0.,0.,T*386.));
-        Part->SetRelativeScale3D(FVector(1.+.22*T,1.+.22*T,1.-T*.92));
-        Part->SetRelativeRotation(FRotator(0,T*21.,0));
+        const double Arc=1.-FMath::Square(1.-T);
+        const double Spread=1.+(Effect.Headquarters ? .64 : .38)*Arc;
+        Glints->SetRelativeLocation(FVector(0.,0.,(Effect.Headquarters ? 790. : 550.)*Arc));
+        Glints->SetRelativeScale3D(FVector(Spread,Spread,1.-.98*FMath::SmoothStep(.35,1.,T)));
+        Glints->SetRelativeRotation(FRotator(0,Arc*29.,0));
+
+        auto Pulse=[&](UStaticMeshComponent* Part,double Delay,double Length,double Extent) {
+            if (!Part) return;
+            const double U=(Age-Delay)/Length;
+            Part->SetVisibility(U>=0. && U<1.);
+            if (U<0. || U>=1.) return;
+            const double Ease=1.-FMath::Square(1.-U);
+            const double Radius=FMath::Lerp(.65,Extent,Ease);
+            Part->SetRelativeScale3D(FVector(Radius,Radius,1.));
+            Part->SetRelativeLocation(FVector(0.,0.,-35.*FMath::SmoothStep(.66,1.,U)));
+        };
+        Pulse(Effect.Ring.Get(),0.,Effect.Headquarters ? 1.35 : .85,Effect.Headquarters ? 1.8 : 1.46);
+        Pulse(Effect.Echo.Get(),.34,1.62,2.18);
     }
     for (int32 I=0; I<ActiveDeliveries; ++I)
     {
@@ -424,7 +451,10 @@ void FCityWorkers::TickDeliveries(ASteppeController& City,double Dt)
                     P.Phase=0;
                     if (!P.HasCart)
                     {
-                        const auto Facing=PlotCentre(Job.Plot,City.PlanAt(Job.Plot))-P.Position;
+                        const FVector2D Site=Job.Plot==TowerPlot ?
+                            TowerCentre((P.Position.X>0 ? 1 : 0)+(P.Position.Y>0 ? 2 : 0)) :
+                            PlotCentre(Job.Plot,City.PlanAt(Job.Plot));
+                        const auto Facing=Site-P.Position;
                         P.Yaw=FMath::RadiansToDegrees(FMath::Atan2(Facing.X,Facing.Y));
                     }
                     break;

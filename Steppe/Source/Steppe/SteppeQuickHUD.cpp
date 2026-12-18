@@ -81,6 +81,7 @@ void ASteppeHUD::DrawQuickUse()
     Hits.Reset();
     Bag.ListBounds.Init();
     Bag.ScrollTrack.Init();
+    TGuardValue<bool> Hover(bHoverEnabled,bHoverEnabled && Quick.Motion.IsOpen());
     TGuardValue<float> Fade(Canvas->Canvas->AlphaModulate,Quick.Motion.Opacity(Now));
 
     int32 RowCount=0,Stacks=0;

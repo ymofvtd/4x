@@ -745,19 +745,41 @@ void ASteppeHUD::DrawHUD()
     }
     if (!Map->GetMousePosition(Mouse.X,Mouse.Y)) Mouse={-10,-10};
     Mouse/=Scale;
+    const double Now=GetWorld()->GetTimeSeconds();
+    const bool LedgerVisible=Ledger.Motion.Visible(Now),QuickVisible=Quick.Motion.Visible(Now);
+    const bool BagVisible=Bag.bOpen || Bag.Motion.Visible(Now);
+    const bool ModalVisible=BagVisible || QuickVisible || LedgerVisible;
+    const bool BagInteractive=!QuickVisible && !LedgerVisible && (!BagVisible || Bag.bOpen);
+    // Modal panels share the screen with their background, but only the top
+    // panel responds to pointer hover and press, including during exit motion.
+    bHoverEnabled=!ModalVisible;
     if (Map->bCity)
     {
+        bHoverEnabled&=!Map->bUpgradeOpen && !UpgradeMotion.Visible(Now);
+        DrawCompletion();
         BuildMenu();
+        bHoverEnabled=!ModalVisible && Map->bUpgradeOpen;
         DrawUpgrade();
-        if (!UpgradeMotion.Visible(GetWorld()->GetTimeSeconds()) || Bag.Motion.Visible(GetWorld()->GetTimeSeconds())) DrawBackpack();
+        bHoverEnabled=BagInteractive;
+        if (!UpgradeMotion.Visible(Now) || BagVisible) DrawBackpack();
+        bHoverEnabled=!LedgerVisible && Quick.Motion.IsOpen();
         DrawQuickUse();
+        bHoverEnabled=Ledger.Motion.IsOpen();
         DrawLedger();
 #if WITH_EDITOR || UE_BUILD_DEVELOPMENT
         DrawCityDebug();
 #endif
         return;
     }
-    if (Map->bSurvey) { Survey(); DrawBackpack(); DrawQuickUse(); return; }
+    if (Map->bSurvey)
+    {
+        Survey();
+        bHoverEnabled=BagInteractive;
+        DrawBackpack();
+        bHoverEnabled=!LedgerVisible && Quick.Motion.IsOpen();
+        DrawQuickUse();
+        return;
+    }
     Markers();
     CityMarker();
     if (Map->Overhead()) Atlas();
@@ -775,8 +797,11 @@ void ASteppeHUD::DrawHUD()
         }
     }
     Card();
+    bHoverEnabled=BagInteractive;
     DrawBackpack();
+    bHoverEnabled=!LedgerVisible && Quick.Motion.IsOpen();
     DrawQuickUse();
+    bHoverEnabled=Ledger.Motion.IsOpen();
     DrawLedger();
 #if WITH_EDITOR || UE_BUILD_DEVELOPMENT
     DrawCityDebug();

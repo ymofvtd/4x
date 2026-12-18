@@ -37,7 +37,6 @@ Editor.cmd and Play.cmd locate the registered engine and build missing modules o
 | Right-click or Escape in the city | Cancel placement, close the menu or return to the world |
 | Green arrow on a selected building | Preview the next level. Choose Go for a missing requirement or Upgrade to pay and begin work. |
 | Timer or cyan double arrow | Review the proposed speedups for that job. Confirm to apply them together or select **Choose items** to use individual stacks. |
-| Info → Remove or Delete with a building selected | Remove a non-HQ building and release its footprint and slot without a refund |
 | Tab or scroll over the building menu | Change category |
 | Drag the world or city with one finger or the left button, WASD or arrows | Pan, including from a building, resident or decoration. Pinch with two fingers to zoom. |
 | Power medallion | Review the total, categories, building levels, instance counts and next gains. |
@@ -65,7 +64,7 @@ Click a timer and confirm the suggested mix, or choose **B → Speedups → Auto
 
 ## Player city
 
-The world model on the west bank of the ford marks your settlement. New cities begin with **Headquarters level 1**, 10,000 of each resource and an empty backpack. Older cities missing an HQ can place it for free. Press **C** or click the hammer for the building menu. Each category lists available buildings first, with their price and construction time. Click anywhere on an available row to preview its footprint, then click a valid tile to pay and build. If a design costs more than you have, choose **Replenish** to review the packs needed for every missing resource. Confirm to open them and resume placement. You still choose where to build.
+The world model on the west bank of the ford marks your settlement. New cities begin with **Headquarters level 1**, four permanent level 1 Watchtowers, 10,000 of each resource and an empty backpack. Older cities missing an HQ can place it for free. Press **C** or click the hammer for the building menu. Each category lists available buildings first, with their price and construction time. Click anywhere on an available row to preview its footprint, then click a valid tile to pay and build. If a design costs more than you have, choose **Replenish** to review the packs needed for every missing resource. Confirm to open them and resume placement. You still choose where to build.
 
 Select a building to reveal [its name, level and actions](Screenshots/HUD/BuildingActions.png). **Info** explains its role in English or Mongolian. Drag to pan even from a selected building. For a move, hold the selection briefly before dragging. Watch the opening and closing animations.
 
@@ -75,26 +74,26 @@ New buildings can start at the same time, even during an upgrade. Each has its o
 
 The completed HQ level determines the number of visible residents. There are four at level 1 and one more at each even level, up to 14. Up to two workers approach each valid blueprint or upgrade preview. Each site gets its first worker before a second is assigned, and at least one resident remains free to roam. A short job may finish before a worker arrives. Travel and animation have no effect on costs or timers.
 
-Paid work also draws carriers from completed producers, the warehouse, HQ or the city gates. They unload supplies and return empty. A Watchtower plot is a signal post with four lookouts above the diagonal walls. You can select any lookout to manage the same building. See [city visuals and delivery checks](../docs/CityVisuals.md) for layout, timing and developer controls.
+Paid work also draws carriers from completed producers, the warehouse, HQ or the city gates. They unload supplies and return empty. The four permanent Watchtowers sit above the diagonal walls and share one upgrade level. Select any lookout to manage it. See [city visuals and delivery checks](../docs/CityVisuals.md) for layout, timing and developer controls.
 
 Click a worksite timer or **Speed up** to see the suggested mix. The game favors larger items when several combinations cover the same amount. If the items cannot finish the job, the preview shows how much time will remain. Excess time is shown before confirmation. Only the selected job changes.
 
-The **40 × 30** grid covers a 64 × 48 metre lawn. Headquarters takes **6 × 6** tiles, the eight Economic designs take **3 × 3** each, and the other buildings take **4 × 4** each. Each tile measures 1.6 metres per side. The full layout uses 547 of 1,200 tiles. Buildings can share an edge. A red outline marks a blocked location.
+The **40 × 30** grid covers a 64 × 48 metre lawn. Headquarters takes **6 × 6** tiles, the eight Economic designs take **3 × 3** each, and the other lawn buildings take **4 × 4** each. Each tile measures 1.6 metres per side. The full layout uses 531 of 1,200 tiles. Buildings can share an edge. A red outline marks a blocked location.
 
-Building names and levels appear on selection. Click anywhere in a footprint to [select the building](Screenshots/HUD/BuildingActions.png). To move it, hold the highlighted building for 0.36 seconds before dragging. Release on a green outline to place it. Right-click cancels a move. Construction reserves the slot immediately. Moving and upgrading keep that slot. Removal frees it, even during construction. The HQ can move and cannot be removed. The menu shows **Limit reached** when you have filled the available slots.
+Building names and levels appear on selection. Click anywhere in a footprint to [select the building](Screenshots/HUD/BuildingActions.png). To move a lawn building, hold the highlighted building for 0.36 seconds before dragging. Release on a green outline to place it. Right-click cancels a move. Construction reserves the slot permanently. Moving and upgrading keep that slot. The menu shows **Limit reached** when you have filled the available slots.
 
 ### Settlement roster
 
-Each of the following 23 designs has a limit of one. Older cities keep their extra hospitals and other excess buildings.
+Each of the following 22 lawn designs has a limit of one. Older cities keep their extra hospitals and other excess buildings.
 
 | Category | Buildings |
 | --- | --- |
 | Main | Main Headquarters, War Council, Embassy, Academy, Commander's Hall, Treasury, Warehouse |
-| Military | Barracks, Stables, Archery Range, Mounted Archery Camp, Siege Workshop, Blacksmith, Hospital, Scout Camp, Training Grounds, Watchtower |
+| Military | Barracks, Stables, Archery Range, Mounted Archery Camp, Siege Workshop, Blacksmith, Hospital, Scout Camp, Training Grounds |
 | Economic | Marketplace, Caravan Station, Workshop |
 | Special | Festival Grounds, Tavern, Migration Camp |
 
-Each producer type gains one slot at HQ levels 1, 5, 10 and 15. A new settlement can eventually contain 43 buildings. Each instance can reach level 21. [Steppe.json](../Steppe.json) lists each target level, price, required HQ and building levels, duration and hourly yield. The [December 16 reference](../docs/Steppe.txt) keeps HQ and Academy costs and times unchanged. Each other building costs at least 40% of the higher same-level total and takes at least 40% of the longer duration. For Iron Mine, Stone Quarry and Gold Mine, both floors rise to 45%, 50% and 55% respectively. See the [economy report](../docs/EconomyImpact.md), [power table](../docs/BuildingPower.md) and [full milestone report](../docs/CityMilestone.md).
+Each producer type gains one slot at HQ levels 1, 5, 10 and 15. A new settlement can eventually contain 42 lawn buildings plus the permanent tower group. Each instance can reach level 21. [Steppe.json](../Steppe.json) lists each target level, price, required HQ and building levels, duration and hourly yield. The [December 16 reference](../docs/Steppe.txt) keeps HQ and Academy costs and times unchanged. Each other building costs at least 40% of the higher same-level total and takes at least 40% of the longer duration. For Iron Mine, Stone Quarry and Gold Mine, both floors rise to 45%, 50% and 55% respectively. See the [economy report](../docs/EconomyImpact.md), [power table](../docs/BuildingPower.md) and [full milestone report](../docs/CityMilestone.md).
 
 | Building | Resource | Level 1 per hour | World source |
 | --- | --- | ---: | --- |
@@ -116,7 +115,7 @@ Alliance and neutral structures are reserved for the world. Sacred Ovoo, Sanctua
 
 ### Saves
 
-The **CityLayoutV4** slot now uses revision 5. Existing V4 cities migrate in place. Paid jobs keep their remaining seconds and UTC settlement time. New jobs also record their original duration and cost. Power is reconstructed from completed levels on each load. The slot stores the layout, levels, stable job IDs, outstanding seconds, wallet, fractional production, UTC timestamp, gathering, stacks, queued rewards and processed requests together. The game saves after actions and completions, periodically during production, and on normal exit. The first load imports CityLayoutV3, CityLayoutV2 or CityLayout in that order. Originals remain intact. V3 positions and paid jobs survive. V1 and V2 use the closest free positions and repack only if necessary. Old Silver Mines become Gold Mines. World-only designs stay in the source slot. Unreadable saves are protected from automatic replacement. Editor and packaged games keep separate saves.
+The **CityLayoutV4** slot now uses revision 6. Existing revision 4 and 5 cities migrate in place. Completed Watchtower levels and active upgrades move to the permanent perimeter record, and older cities without Watchtowers receive level 1 lookouts. Paid upgrades keep their remaining seconds and UTC settlement time. New jobs also record their original duration and cost. Power is reconstructed from completed levels on each load. The slot stores the layout, levels, stable job IDs, outstanding seconds, wallet, fractional production, UTC timestamp, gathering, stacks, queued rewards and processed requests together. The game saves after actions and completions, periodically during production, and on normal exit. The first load imports CityLayoutV3, CityLayoutV2 or CityLayout in that order. Originals remain intact. V3 lawn positions and paid upgrades survive. V1 and V2 use the closest free positions and repack only if necessary. Old Silver Mines become Gold Mines. World-only designs stay in the source slot. Unreadable saves are protected from automatic replacement. Editor and packaged games keep separate saves.
 
 The designs are original interpretations. The felt roofs, rope bindings and painted frames draw on [UNESCO’s account of Mongol ger craftsmanship](https://ich.unesco.org/en/RL/traditional-craftsmanship-of-the-mongol-ger-and-its-associated-customs-00872). The settled quarters, stone bases and colored roof tiles draw on [archaeological mapping of Karakorum](https://www.cambridge.org/core/journals/antiquity/article/mapping-karakorum-the-capital-of-the-mongol-empire/6E86EC9807E3354074D101D1AA15056F) and the [Great Hall excavations](https://orchontal.de/en/monuments/karakorum/great-hall/). The [horsehair standards](https://afe.easia.columbia.edu/mongols/pop/genghis/standard_pop.htm) and [Naadam traditions](https://ich.unesco.org/en/RL/naadam-the-mongolian-festival-of-the-three-manly-games-00395) informed the court and festival designs. The colors and mythic details belong to the game.
 

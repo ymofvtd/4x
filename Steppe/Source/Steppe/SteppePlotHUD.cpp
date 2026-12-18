@@ -66,13 +66,8 @@ void ASteppeHUD::PlotControls(double Field)
         const int64 Left=Map->RemainingAt(Plot);
         const bool Picked=Plot==Selected;
         const double Radius=Plan.Size*TileSize*50;
-        FVector Ground=Location(Plot,Design);
-        if (Design==int32(EBuilding::Watchtower) && Map->TowerCorner>=0)
-        {
-            const FVector Top=Map->RoofAt(Plot);
-            Ground.X=Top.X;
-            Ground.Y=Top.Y;
-        }
+        FVector Ground=Plot==TowerPlot ? Map->RoofAt(Plot) : Location(Plot,Design);
+        Ground.Z=0;
         FVector2D Front,Side,Roof;
         if (!Map->ProjectWorldLocationToScreen(Ground-FVector(Radius,0,0),Front) ||
             !Map->ProjectWorldLocationToScreen(Ground+FVector(0,Radius,0),Side) ||
@@ -202,8 +197,8 @@ void ASteppeHUD::DrawPlotPopup(const FPlotPopup& Popup,double Field,double Time)
 
     const int32 BeforeInfo=Hits.Num();
     TGuardValue<float> InfoFade(Canvas->Canvas->AlphaModulate,Popup.Info.Opacity(Time));
-    const bool Removable=Design!=int32(EBuilding::Headquarters);
-    const double CardW=468,CardH=Removable?332:308;
+    const bool Watchtower=Design==int32(EBuilding::Watchtower);
+    const double CardW=468,CardH=Watchtower?284:308;
     const double CardX=Center<Field*.5 ? FMath::Max(6.,Field-CardW-(Map->bCatalog?12:98)) : 10.;
     const bool Above=Y+100>H-CardH-96;
     const double CardY=(Above ? 88. : H-CardH-(CardX>16 && !Map->bCatalog ? 94. : 20.))
@@ -212,20 +207,24 @@ void ASteppeHUD::DrawPlotPopup(const FPlotPopup& Popup,double Field,double Time)
     Button(CardOrigin+FVector2D(CardW,CardH)*.5,CardW,CardH,EMapAction::Ignore);
     PaperWindow(CardOrigin,CardW,CardH,Name);
     BuildingArt(CardOrigin+FVector2D(79,125),Design,97);
-    Label(Rank+FString::Printf(TEXT("    ·    %dx%d"),Plan.Size,Plan.Size),CardOrigin+FVector2D(150,107),18,Bronze,false,292);
+    const bool Produces=Plan.ProductionAt(Level)>0;
+    const bool Protects=Plan.ProtectionAt(Level)>0;
+    const FString Details=Watchtower ? Rank : Rank+FString::Printf(TEXT("    ·    %dx%d"),Plan.Size,Plan.Size);
+    Label(Details,CardOrigin+FVector2D(150,Produces || Protects ? 107 : 125),18,Bronze,false,292);
     FString Benefit;
-    if (Plan.ProductionAt(Level))
+    if (Produces)
     {
         const auto& Resource=Resources[int32(Plan.Output)];
         Benefit=TEXT("+")+Exact(Plan.ProductionAt(Level))+TEXT(" ")+Local(Resource.Name,Resource.Mongolian)+Local(TEXT("/h"),TEXT("/ц"));
         ItemIcon(CardOrigin+FVector2D(166,149),int32(Plan.Output),34);
     }
-    else if (Plan.ProtectionAt(Level))
+    else if (Protects)
         Benefit=FString(Local(TEXT("Protected per resource   "),TEXT("Нөөц тус бүрээс хамгаалах хэмжээ   ")))+Exact(Plan.ProtectionAt(Level));
-    else
-        Benefit=FString(Local(TEXT("Max level  "),TEXT("Дээд түвшин  ")))+LexToString(Plan.MaxLevel);
-    const double TextX=Plan.ProductionAt(Level)?191:150;
-    Label(Benefit,CardOrigin+FVector2D(TextX,149),18,Green,false,CardW-TextX-24);
+    if (!Benefit.IsEmpty())
+    {
+        const double TextX=Produces?191:150;
+        Label(Benefit,CardOrigin+FVector2D(TextX,149),18,Green,false,CardW-TextX-24);
+    }
 
     // Break at a word boundary so even the longer Mongolian entries get two full lines.
     const FString Description=Local(Plan.Description,Plan.DescriptionMN);
@@ -240,13 +239,7 @@ void ASteppeHUD::DrawPlotPopup(const FPlotPopup& Popup,double Field,double Time)
         Label(Description.Mid(Split+1),CardOrigin+FVector2D(CardW*.5,214),17,TextInk,true,CardW-52);
     Box(CardX+24,CardY+232,CardW-48,1,Ochre);
     PowerPreview({CardX+CardW*.5,CardY+256},CardW-58,Design,Level,18);
-    const double Bottom=CardY+(Removable?297:284);
-    Label(Local(TEXT("Hold, then drag to move"),TEXT("Удаан дарж чирнэ")),{CardX+27,Bottom},16,Bronze,false,184);
-    if (Removable)
-    {
-        const FVector2D Remove(CardX+332,Bottom);
-        ActionFaceAt(Remove,216,40,EActionColor::Cancel,Local(TEXT("Remove without refund"),TEXT("Нөөц буцаалгүй буулгах")),16,Cross);
-        Button(Remove,216,40,EMapAction::Remove);
-    }
+    if (!Watchtower)
+        Label(Local(TEXT("Hold, then drag to move"),TEXT("Удаан дарж чирнэ")),{CardX+CardW*.5,CardY+284},16,Bronze,true,CardW-54);
     if (!Popup.Info.IsOpen()) Hits.SetNum(BeforeInfo,EAllowShrinking::No);
 }

@@ -68,7 +68,7 @@ void ASteppeHUD::DrawUpgrade()
     PaperWindow({L,T},Width,Height,Title,EMapAction::ViewUpgrade,0,Footer);
 
     const double PortraitX=L+213;
-    const double LevelY=Footer-104;
+    const double LevelY=Footer-86;
     const double Side=FMath::Min(343.,LevelY-T-137);
     const double ArtY=(T+105+LevelY-37)*.5;
     Art.Draw(Shade,PortraitX-Side*.54,ArtY+Side*.145,Side*1.08,Side*.36,FLinearColor(1,1,1,.86f));
@@ -81,9 +81,6 @@ void ASteppeHUD::DrawUpgrade()
     Label(CurrentLevel,{Arrow-39-LevelWidth*.5,LevelY},30,TextInk,true,181);
     Art.Draw(NextLevel,Arrow-26,LevelY-15,52,32);
     Label(NextText,{Arrow+39+NextWidth*.5,LevelY},38,Green,true,61);
-    Label(FString(Local(TEXT("Power    ·    Max level  "),TEXT("Хүч чадал    ·    Дээд түвшин  ")))+LexToString(Plan.MaxLevel),
-        {PortraitX,LevelY+38},18,Bronze,true,300);
-
     PowerPreview({PortraitX,Footer-28},352,Design,Level,17);
 
     // Keep prices exact. Late levels stack the icon above the figures so

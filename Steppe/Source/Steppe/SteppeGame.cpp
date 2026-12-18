@@ -185,13 +185,6 @@ void ASteppeController::Action(EMapAction What,int32 Index)
     case EMapAction::Gather:
         if (!bCity && Selected==Index) Gather(Index);
         break;
-    case EMapAction::Remove:
-        if (bCity && SelectedPlot>=0 && SetPlot(SelectedPlot,INDEX_NONE))
-        {
-            ShowPlan(INDEX_NONE);
-            UpdatePlots();
-        }
-        break;
     case EMapAction::Toggle:
         if (Target>=Limit*.86 || Overhead()) Travel(Previous,PrevRange);
         else

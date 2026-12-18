@@ -331,16 +331,24 @@ void ASteppeController::BagTour(float Dt)
         LoadLayout({},{},Old);
         LoadLayout({},{},Old);
         auto* Original=Cast<USteppeCitySave>(UGameplayStatics::LoadGameFromSlot(Old,0));
-        bool Intact=!bReadOnlySave && !bSaveFailed && Original && Original->Plots.Num()==Progress.Num() && Stacks.IsEmpty();
+        bool Intact=!bReadOnlySave && !bSaveFailed && Original && Stacks.IsEmpty();
         if (Intact)
         {
+            bool HadTower=false;
             for (const auto& Pair:Original->Plots)
-                Intact&=PlanAt(Pair.Key)>=0 && FName(Catalog[PlanAt(Pair.Key)].Key)==Pair.Value &&
-                    LevelAt(Pair.Key)==Original->Progress.FindRef(Pair.Key).Level;
+            {
+                const bool WasTower=Pair.Value==FName(Catalog[TowerPlan].Key);
+                HadTower|=WasTower;
+                const int32 Plot=WasTower ? TowerPlot : Pair.Key;
+                const int32 Level=Original->Progress.FindRef(Pair.Key).Level;
+                Intact&=PlanAt(Plot)>=0 && FName(Catalog[PlanAt(Plot)].Key)==Pair.Value &&
+                    LevelAt(Plot)==(WasTower ? FMath::Max(1,Level) : Level);
+            }
+            Intact&=Progress.Num()==Original->Plots.Num()+int32(!HadTower) && LevelAt(TowerPlot)>0 && !Owners.Contains(TowerPlot);
             for (int32 I=0; I<ResourceCount; ++I)
                 Intact&=Stock(I)==FMath::FloorToInt64(Original->Stockpile[I]);
         }
-        Check(Intact,TEXT("actual V3 copy retains every plot, level and wallet through repeated migration"));
+        Check(Intact,TEXT("actual V3 copy retains lawn plots, levels and wallet while migrating permanent towers"));
         UE_LOG(LogTemp,Display,TEXT("Converted %d plots, HQ %d, food %lld, hospitals %d"),Progress.Num(),HQLevel(),
             Stock(0),InstanceCount(int32(EBuilding::Hospital)));
         UpdatePlots();

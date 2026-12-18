@@ -34,23 +34,10 @@ void SyncTowers(AStaticMeshActor* Root,int32 Level,UMaterialInterface* Material)
 {
     if (!Root) return;
     auto* Base=Root->GetStaticMeshComponent();
-    if (Level<0)
-    {
-        // The reusable placement ghost may be showing a different plan next.
-        TInlineComponentArray<UStaticMeshComponent*> Parts(Root);
-        for (auto* Part:Parts)
-            if (Part->ComponentHasTag(TowerDeck)) Part->DestroyComponent();
-        for (int32 I=0; I<TowerCount; ++I)
-            if (auto* Tower=TowerMesh(Root,I))
-                Tower->DestroyComponent();
-        return;
-    }
-    // Weak cache: the plot and preview components own the generated geometry.
-    static TWeakObjectPtr<UStaticMesh> Post,Deck;
-    if (!Post.IsValid()) Post=SteppeProps::Make(Material->GetMaterial(),SteppeProps::Post);
+    // The four outposts attach to a meshless actor with no lawn footprint.
+    static TWeakObjectPtr<UStaticMesh> Deck;
     if (!Deck.IsValid()) Deck=SteppeProps::Make(Material->GetMaterial(),SteppeProps::Deck);
-    if (!Post.IsValid() || !Deck.IsValid()) return;
-    if (Base->GetStaticMesh()!=Post.Get()) Base->SetStaticMesh(Post.Get());
+    if (!Deck.IsValid()) return;
     UStaticMesh* Lookout=nullptr;
     for (int32 I=0; I<TowerCount; ++I)
     {
@@ -59,7 +46,7 @@ void SyncTowers(AStaticMeshActor* Root,int32 Level,UMaterialInterface* Material)
         {
             if (!Lookout) Lookout=Model(Catalog[int32(EBuilding::Watchtower)].Key);
             Tower=SteppeProps::Attach(Root,Base,TowerTags[I],Lookout,Material);
-            // The owner can move, retaining all four perimeter positions.
+            // Each outpost remains anchored to its wall corner.
             Tower->SetAbsolute(true,true,true);
             const FVector2D Position=TowerCentre(I);
             const double Yaw=(I&2 ? 135. : 45.)*(I&1 ? -1. : 1.);
@@ -79,8 +66,8 @@ void SyncTowers(AStaticMeshActor* Root,int32 Level,UMaterialInterface* Material)
 
 FVector TowerRoof(AStaticMeshActor* Root,int32 Corner)
 {
-    auto* Mesh=TowerMesh(Root,Corner);
-    if (!Mesh) Mesh=Root->GetStaticMeshComponent();
+    auto* Mesh=TowerMesh(Root,FMath::Clamp(Corner,0,TowerCount-1));
+    if (!Mesh) return Root->GetActorLocation();
     FVector Roof=Mesh->GetComponentLocation();
     Roof.Z=Mesh->Bounds.Origin.Z+Mesh->Bounds.BoxExtent.Z;
     return Roof;

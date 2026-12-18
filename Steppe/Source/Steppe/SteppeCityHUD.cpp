@@ -190,7 +190,7 @@ void ASteppeHUD::BuildMenu()
     };
     TArray<FBuildRow,TInlineAllocator<16>> Plans;
     for (int32 I=0; I<SteppeCity::Count; ++I)
-        if (SteppeCity::IsSettlement(I) && int32(Catalog[I].Group)==Map->CityGroup)
+        if (SteppeCity::IsSettlement(I) && I!=SteppeCity::TowerPlan && int32(Catalog[I].Group)==Map->CityGroup)
             Plans.Add({I,Map->InstanceCount(I),Map->InstanceLimit(I),Map->BuildBlock(I)});
     Plans.StableSort([](const FBuildRow& A,const FBuildRow& B) {
         return A.Rank()<B.Rank();
